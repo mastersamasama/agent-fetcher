@@ -14,6 +14,8 @@ export interface AfConfig {
   cacheDir: string;
   assetsDir: string;
   proxy: { mode: 'auto' | 'passive' | 'off'; mixedPort: number; url?: string | undefined };
+  /** Empty url means af search has no backend; af get is unaffected. */
+  searxng: { url: string };
   defaults: {
     previewChars: number;
     deadlineMs: number;
@@ -22,6 +24,7 @@ export interface AfConfig {
     maxConcurrencyPerHost: number;
     htmlTtlSeconds: number;
     assetTtlSeconds: number;
+    minResults: number;
   };
 }
 
@@ -40,6 +43,7 @@ export function defaultConfig(): AfConfig {
       mixedPort: Number.parseInt(process.env['AF_PROXY_MIXED_PORT'] ?? '7890', 10),
       url: process.env['AF_PROXY_URL'] ?? undefined,
     },
+    searxng: { url: process.env['AF_SEARXNG_URL'] ?? '' },
     defaults: {
       // by design: chars, not tokens. A token bound cannot be honoured without
       // naming a tokenizer, and estimates diverge most on exactly the CJK corpus
@@ -54,6 +58,8 @@ export function defaultConfig(): AfConfig {
       maxConcurrencyPerHost: Number.parseInt(process.env['AF_MAX_CONCURRENCY'] ?? '2', 10),
       htmlTtlSeconds: Number.parseInt(process.env['AF_HTML_TTL'] ?? '86400', 10),
       assetTtlSeconds: Number.parseInt(process.env['AF_ASSET_TTL'] ?? '604800', 10),
+      /** Deduped results a channel must return before the chain short-circuits. */
+      minResults: Number.parseInt(process.env['AF_MIN_RESULTS'] ?? '3', 10),
     },
   };
 }
@@ -76,6 +82,7 @@ export async function loadConfig(): Promise<AfConfig> {
       cacheDir: parsed.cacheDir ?? cfg.cacheDir,
       assetsDir: parsed.assetsDir ?? join(parsed.cacheDir ?? cfg.cacheDir, 'assets'),
       proxy: { ...cfg.proxy, ...(parsed.proxy ?? {}) },
+      searxng: { ...cfg.searxng, ...(parsed.searxng ?? {}) },
       defaults: { ...cfg.defaults, ...(parsed.defaults ?? {}) },
     };
   } catch {

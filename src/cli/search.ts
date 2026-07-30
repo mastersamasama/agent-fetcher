@@ -1,0 +1,230 @@
+/**
+ * `af search <query>` — retrieve candidate URLs from one or more channels.
+ *
+ * by design: every title and snippet here is text a REMOTE SITE controls, and it
+ * lands directly in an agent's context. The document path already confines page
+ * text behind a nonce boundary; search must do the same or the injection defence
+ * simply does not cover this route. So results carry their untrusted fields in a
+ * dedicated sub-object (JSON) or inside the nonce block (markdown), never beside
+ * control fields.
+ */
+import { httpFetch } from '@teng-lin/agent-fetch';
+import { mergeResults, type ChannelReport, type RawResult } from '../retrieve/merge.js';
+import { AdaptorRegistry, channelName, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
+import { searxngSearch, nativeSearch, probeSearxng, emptyReport } from '../retrieve/channels.js';
+import { EXIT, afError } from '../contract/errors.js';
+import { newNonce, sanitisePageString, CONTRACT_VERSION } from '../contract/output.js';
+import { loadConfig } from '../config.js';
+
+export interface SearchFlags {
+  sources: string[];
+  hybrid: boolean;
+  limit: number;
+  json: boolean;
+  minResults?: number | undefined;
+}
+
+/** Below this many deduped results a channel has not "produced results". */
+export const DEFAULT_MIN_RESULTS = 3;
+
+async function runChannel(
+  adaptor: Adaptor,
+  ch: SearchChannel,
+  index: number,
+  query: string,
+  limit: number,
+  searxngUrl: string | null,
+): Promise<ChannelReport> {
+  const name = channelName(adaptor.id, ch, index);
+  const t0 = Date.now();
+
+  if (ch.kind === 'native') {
+    if (ch.requiresSession) {
+      // by design: degraded, not a hard failure — the chain should try the next
+      // channel rather than failing the whole search over one gated endpoint.
+      return emptyReport(name, ch.kind, index, 'degraded', 'requires_session');
+    }
+    const r = await nativeSearch(ch, query, limit, async (url) => {
+      try {
+        const res = await httpFetch(url, { timeout: 15000, includeRawHtml: true });
+        return { status: res.statusCode ?? (res.success ? 200 : 0), html: res.rawHtml ?? '' };
+      } catch {
+        return null;
+      }
+    });
+    return { name, kind: ch.kind, status: r.status, declarationIndex: index, tookMs: Date.now() - t0, error: r.error, results: r.results };
+  }
+
+  if (!searxngUrl) {
+    return emptyReport(name, ch.kind, index, 'failed', 'searxng_not_configured');
+  }
+
+  const q = ch.kind === 'site_fallback' ? `${query} ${ch.operator ?? `site:${adaptor.hosts[0] ?? ''}`}`.trim() : query;
+  const r = await searxngSearch({
+    baseUrl: searxngUrl,
+    query: q,
+    ...(ch.kind === 'searxng' ? { engines: [ch.engine] } : {}),
+    limit,
+    timeoutMs: 15000,
+  });
+  return {
+    name,
+    kind: ch.kind,
+    status: r.status,
+    declarationIndex: index,
+    tookMs: Date.now() - t0,
+    error: r.error,
+    ...(r.unresponsive.length ? { unresponsiveEngines: r.unresponsive } : {}),
+    results: r.results,
+  };
+}
+
+function sanitiseResults(rs: RawResult[]): RawResult[] {
+  return rs.map((r) => ({
+    ...r,
+    title: sanitisePageString(r.title, 300) ?? '',
+    snippet: sanitisePageString(r.snippet, 500) ?? '',
+  }));
+}
+
+export async function runSearch(query: string, flags: SearchFlags): Promise<number> {
+  const cfg = await loadConfig();
+  const registry = new AdaptorRegistry();
+  const minResults = flags.minResults ?? DEFAULT_MIN_RESULTS;
+  const searxngUrl = cfg.searxng.url || null;
+
+  // Build the channel list. Declaration order is the merge's tie-breaker, so it is
+  // fixed here and never re-derived from completion order.
+  const planned: Array<{ adaptor: Adaptor; ch: SearchChannel }> = [];
+  if (flags.sources.length === 0) {
+    // by design: a bare search is the general channel with NO site: operator.
+    planned.push({
+      adaptor: { schemaVersion: 1, id: 'general', label: '@general', hosts: [], source: 'implicit' },
+      ch: { kind: 'site_fallback', name: 'general/web', operator: '' },
+    });
+  } else {
+    for (const label of flags.sources) {
+      const a = registry.byLabel(label);
+      if (!a) {
+        process.stdout.write(
+          JSON.stringify(
+            afError('CONFIG_ERROR', `No adaptor registered for ${label}.`, { known: registry.all().map((x) => x.label) }, {
+              human: 'Run: af adaptor ls',
+              agent: 'The requested source label is not registered. Available labels are listed in evidence.known.',
+            }),
+            null,
+            2,
+          ) + '\n',
+        );
+        return EXIT.CONFIG_ERROR;
+      }
+      for (const ch of a.search ?? [{ kind: 'site_fallback' as const }]) planned.push({ adaptor: a, ch });
+    }
+    if (flags.hybrid) {
+      // The general channel is added exactly once, however many sources were named,
+      // so a URL cannot be credited to it twice.
+      planned.push({
+        adaptor: { schemaVersion: 1, id: 'general', label: '@general', hosts: [], source: 'implicit' },
+        ch: { kind: 'site_fallback', name: 'general/web', operator: '' },
+      });
+    }
+  }
+
+  const reports: ChannelReport[] = [];
+  if (flags.hybrid || planned.length === 1) {
+    // Parallel: hybrid explicitly overrides the short-circuit chain.
+    const settled = await Promise.all(
+      planned.map(({ adaptor, ch }, i) => runChannel(adaptor, ch, i, query, flags.limit, searxngUrl)),
+    );
+    reports.push(...settled);
+  } else {
+    // Sequential with short-circuit: stop once a channel produced enough.
+    for (const [i, { adaptor, ch }] of planned.entries()) {
+      const rep = await runChannel(adaptor, ch, i, query, flags.limit, searxngUrl);
+      reports.push(rep);
+      if (rep.status === 'ok' && rep.results.length >= minResults) break;
+    }
+  }
+
+  for (const r of reports) r.results = sanitiseResults(r.results);
+  const out = mergeResults(reports, flags.limit);
+
+  const everythingFailed = reports.length > 0 && reports.every((r) => r.status === 'failed');
+  if (everythingFailed && reports.some((r) => r.error === 'searxng_not_configured')) {
+    const probe = await probeSearxng(searxngUrl);
+    process.stdout.write(
+      JSON.stringify(
+        afError(
+          'DEPENDENCY_DOWN',
+          'No search backend is available.',
+          { searxng: probe, channels: out.channels },
+          {
+            human: probe.remediation ?? 'Configure a SearXNG instance (AF_SEARXNG_URL).',
+            agent:
+              'af search requires a search backend; af get does not and is unaffected. This is a configuration state, not a transient failure.',
+          },
+        ),
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.DEPENDENCY_DOWN;
+  }
+
+  const nonce = newNonce();
+  if (flags.json) {
+    process.stdout.write(
+      JSON.stringify(
+        {
+          ok: true,
+          contract_version: CONTRACT_VERSION,
+          query,
+          content_nonce: nonce,
+          channels: out.channels,
+          // Control fields stay at this level; everything a remote site wrote sits
+          // under `untrusted`.
+          merged: out.merged.map((m) => ({
+            url: m.url,
+            dedup_url: m.dedup_url,
+            found_by: m.found_by,
+            index_families: m.index_families,
+            corroboration: m.corroboration,
+            rank_by_channel: m.rank_by_channel,
+            untrusted: { title: m.title, snippet: m.snippet },
+          })),
+          note: out.note,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+    // Zero results is a successful search that found nothing.
+    return EXIT.OK;
+  }
+
+  const lines: string[] = [
+    '---',
+    `contract_version: ${CONTRACT_VERSION}`,
+    'ok: true',
+    `query: ${JSON.stringify(query)}`,
+    `content_nonce: "${nonce}"`,
+    `result_count: ${out.merged.length}`,
+    ...out.channels.map(
+      (c) => `channel_${c.declarationIndex}: "${c.name} status=${c.status} n=${c.result_count}${c.error ? ` error=${c.error}` : ''}"`,
+    ),
+    '---',
+    '',
+    `---AF-CONTENT-BEGIN:${nonce}---`,
+    ...out.merged.flatMap((m, i) => [
+      `${i + 1}. ${m.title || '(no title)'}`,
+      `   ${m.url}`,
+      `   corroboration=${m.corroboration} found_by=${m.found_by.join(',')}`,
+      m.snippet ? `   ${m.snippet}` : '',
+      '',
+    ]),
+    `---AF-CONTENT-END:${nonce}---`,
+    '',
+  ];
+  process.stdout.write(lines.filter((l) => l !== undefined).join('\n'));
+  return EXIT.OK;
+}

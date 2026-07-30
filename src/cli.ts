@@ -8,6 +8,8 @@
  * whole value is its output contract is worse than a missing feature.
  */
 import { runGet, type GetFlags } from './cli/get.js';
+import { runSearch, type SearchFlags } from './cli/search.js';
+import { runAdaptorLs, runAdaptorTest } from './cli/adaptor.js';
 import { runDoctor } from './cli/doctor.js';
 import { EXIT } from './contract/errors.js';
 
@@ -15,6 +17,9 @@ const USAGE = `af — AI-first data acquisition
 
 Usage:
   af get <url> [options]
+  af search <query> [options]
+  af adaptor ls [--json|--markdown]
+  af adaptor test <@label> [query] [--json]
   af doctor [--json]
   af --help | --version
 
@@ -30,6 +35,13 @@ af get options:
   --max-age <s>          demand content fresher than the configured TTL
   --session <id>         attach a stored session; cache entries stay scoped to it
   --ignore-robots        explicit override; recorded in provenance
+
+af search options:
+  --source @label        repeatable; omit for a general web search
+  --hybrid               run every channel in parallel instead of short-circuiting
+  --limit <n>            max merged results (default 10)
+  --json                 structured output
+  Note: af search needs a self-hosted SearXNG (AF_SEARXNG_URL). af get does not.
 
 Exit codes: 0 ok · 2 usage · 3 config · 10 not-found · 11 blocked · 12 auth-required
   13 rate-limited · 14 extraction-empty · 15 dependency-down · 16 robots
@@ -51,6 +63,53 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === '--version') {
     process.stdout.write('0.0.1\n');
     return EXIT.OK;
+  }
+
+  if (cmd === 'search') {
+    const positional = rest.filter((a, i) => !a.startsWith('--') && rest[i - 1] !== '--source' && rest[i - 1] !== '--limit');
+    const query = positional.join(' ').trim();
+    if (!query) return fail('search requires a <query>');
+    const flags: SearchFlags = { sources: [], hybrid: false, limit: 10, json: false };
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      switch (a) {
+        case '--json':
+          flags.json = true;
+          break;
+        case '--hybrid':
+          flags.hybrid = true;
+          break;
+        case '--source': {
+          const v = rest[++i];
+          if (!v) return fail('--source needs a @label');
+          flags.sources.push(v);
+          break;
+        }
+        case '--limit': {
+          const v = rest[++i];
+          const n = v ? Number.parseInt(v, 10) : NaN;
+          if (!Number.isFinite(n) || n <= 0) return fail('--limit needs a positive integer');
+          flags.limit = n;
+          break;
+        }
+        default:
+          if (a.startsWith('--')) return fail(`unknown flag ${a}`);
+      }
+    }
+    return runSearch(query, flags);
+  }
+
+  if (cmd === 'adaptor') {
+    const sub = rest[0];
+    const asJson = rest.includes('--json');
+    if (sub === 'ls') return runAdaptorLs(asJson, rest.includes('--markdown'));
+    if (sub === 'test') {
+      const args = rest.slice(1).filter((a) => !a.startsWith('--'));
+      const label = args[0];
+      if (!label) return fail('adaptor test requires a @label');
+      return runAdaptorTest(label, args.slice(1).join(' ') || 'test', asJson);
+    }
+    return fail('adaptor takes: ls | test');
   }
 
   if (cmd === 'doctor') {

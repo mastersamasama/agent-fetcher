@@ -8,6 +8,7 @@
 import { createConnection } from 'node:net';
 import { access, mkdir } from 'node:fs/promises';
 import { loadConfig, configPath } from '../config.js';
+import { probeSearxng } from '../retrieve/channels.js';
 import { EXIT } from '../contract/errors.js';
 
 export type CheckStatus = 'ok' | 'degraded' | 'failed';
@@ -109,6 +110,19 @@ export async function runDoctor(asJson: boolean): Promise<number> {
     detail: cacheDetail,
     required_for: 'af get --images path',
     remediation: cacheStatus === 'ok' ? null : 'Set AF_CACHE_DIR to a writable location.',
+  });
+
+  // by design: an actual ?format=json query, not a reachability ping. The JSON API
+  // answers 403 when the format is disabled, so a ping reports healthy while every
+  // search fails — and a second probe with a default user agent separates that from
+  // SearXNG's own bot detection, whose fix is unrelated.
+  const sx = await probeSearxng(cfg.searxng.url || null, 6000);
+  checks.push({
+    key: 'searxng',
+    status: sx.ok ? 'ok' : sx.failure === 'not_configured' ? 'degraded' : 'failed',
+    detail: `${cfg.searxng.url || '(unset)'} — ${sx.detail}`,
+    required_for: 'af search only; af get is unaffected',
+    remediation: sx.remediation,
   });
 
   checks.push({
