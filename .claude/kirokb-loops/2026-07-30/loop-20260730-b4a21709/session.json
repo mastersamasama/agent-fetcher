@@ -1,0 +1,36 @@
+{
+  "session_id": "loop-20260730-b4a21709",
+  "schema_version": "loop-session-1.0",
+  "recipe": "gates",
+  "loop_id": "triggered_gates",
+  "mode": "verification",
+  "label": "implement all remaining design surface",
+  "status": "active",
+  "config": {
+    "max_iter": 5,
+    "k_dry": null,
+    "blocking_severity": "BLOCKER",
+    "require_fixed": "BLOCKER",
+    "token_budget_advisory": 10000
+  },
+  "target": {
+    "path": "D:\\programme\\ai\\agent-fetcher\\src",
+    "kind": "dir",
+    "files": 10,
+    "sha256_by_round": {
+      "0": "ed7f1da1ced11a29e38cdff9fcdc65e2fd456c0d2c4b61be6701ae9fa66ade8e"
+    }
+  },
+  "round": 0,
+  "dry_round_count": 0,
+  "tokens_reported": 0,
+  "gates_ever_supplied": false,
+  "latest_gates_verdict": "not_run",
+  "prev_gate_fails": [],
+  "prev_round_new": null,
+  "prev_round_verdict": null,
+  "findings": [],
+  "rounds": [],
+  "ts_start": "2026-07-30T06:50:03Z",
+  "ts_end": null
+}

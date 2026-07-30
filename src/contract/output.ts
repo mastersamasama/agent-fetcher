@@ -32,6 +32,11 @@ export interface Provenance {
   extractor_selection_reason: string;
   extractor_candidates: Array<{ strategy: string; textChars: number; figureCount: number }>;
   charset: string | null;
+  charset_source: string | null;
+  /** Fraction of U+FFFD in the extracted text; non-trivial means a bad decode. */
+  mojibake_ratio: number;
+  /** What the classifier thinks should happen next, and on which axis. */
+  escalation_advice: { escalate: boolean; axis: 'identity' | 'transport' | null; reason: string };
   fetched_at: string;
   latency_ms: number;
 }
@@ -114,6 +119,8 @@ export function renderMarkdown(res: AfSuccess): string {
     `cache_hit: ${yamlScalar(p.cache.hit)}`,
     `robots: ${yamlScalar(p.robots.decision)}`,
     `charset: ${yamlScalar(p.charset)}`,
+    `charset_source: ${yamlScalar(p.charset_source)}`,
+    `escalate_next: ${yamlScalar(p.escalation_advice.escalate ? p.escalation_advice.reason : 'no')}`,
     `fetched_at: ${yamlScalar(p.fetched_at)}`,
     `latency_ms: ${p.latency_ms}`,
     `assets_total: ${res.assets.counts.total}`,

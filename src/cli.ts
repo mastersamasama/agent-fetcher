@@ -26,6 +26,10 @@ af get options:
                          path    = download and emit file:// URIs   [default: caption]
   --proxy <url>          http/socks proxy; also honours AF_PROXY_URL
   --deadline <ms>        transport deadline (default 20000)
+  --cache use|refresh|off  default use
+  --max-age <s>          demand content fresher than the configured TTL
+  --session <id>         attach a stored session; cache entries stay scoped to it
+  --ignore-robots        explicit override; recorded in provenance
 
 Exit codes: 0 ok · 2 usage · 3 config · 10 not-found · 11 blocked · 12 auth-required
   13 rate-limited · 14 extraction-empty · 15 dependency-down · 16 robots
@@ -58,7 +62,7 @@ async function main(argv: string[]): Promise<number> {
     const url = positional[0];
     if (!url) return fail('get requires a <url>');
 
-    const flags: GetFlags = { json: false, full: false, images: 'caption' };
+    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false };
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       switch (a) {
@@ -85,6 +89,28 @@ async function main(argv: string[]): Promise<number> {
           const v = rest[++i];
           if (!v) return fail('--proxy needs a url');
           flags.proxy = v;
+          break;
+        }
+        case '--ignore-robots':
+          flags.ignoreRobots = true;
+          break;
+        case '--cache': {
+          const v = rest[++i];
+          if (v !== 'use' && v !== 'refresh' && v !== 'off') return fail('--cache must be use, refresh or off');
+          flags.cache = v;
+          break;
+        }
+        case '--max-age': {
+          const v = rest[++i];
+          const n = v ? Number.parseInt(v, 10) : NaN;
+          if (!Number.isFinite(n) || n < 0) return fail('--max-age needs a non-negative integer (seconds)');
+          flags.maxAgeSeconds = n;
+          break;
+        }
+        case '--session': {
+          const v = rest[++i];
+          if (!v) return fail('--session needs an id');
+          flags.sessionId = v;
           break;
         }
         case '--deadline': {

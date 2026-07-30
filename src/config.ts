@@ -19,6 +19,9 @@ export interface AfConfig {
     deadlineMs: number;
     maxAssetBytes: number;
     minAssetPx: number;
+    maxConcurrencyPerHost: number;
+    htmlTtlSeconds: number;
+    assetTtlSeconds: number;
   };
 }
 
@@ -45,6 +48,12 @@ export function defaultConfig(): AfConfig {
       deadlineMs: Number.parseInt(process.env['AF_DEADLINE_MS'] ?? '20000', 10),
       maxAssetBytes: Number.parseInt(process.env['AF_MAX_ASSET_BYTES'] ?? String(4 * 1024 * 1024), 10),
       minAssetPx: Number.parseInt(process.env['AF_MIN_ASSET_PX'] ?? '80', 10),
+      // by design: one name for the per-host concurrency cap. It previously had
+      // three across config, limiter and adaptor schema, so the loader and the
+      // limiter read different keys and never saw each other's value.
+      maxConcurrencyPerHost: Number.parseInt(process.env['AF_MAX_CONCURRENCY'] ?? '2', 10),
+      htmlTtlSeconds: Number.parseInt(process.env['AF_HTML_TTL'] ?? '86400', 10),
+      assetTtlSeconds: Number.parseInt(process.env['AF_ASSET_TTL'] ?? '604800', 10),
     },
   };
 }
