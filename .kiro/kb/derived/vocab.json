@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-07-30T07:52:23Z",
-  "total_terms": 112,
-  "corpus_size_N": 8,
+  "generated_at": "2026-07-30T08:55:30Z",
+  "total_terms": 127,
+  "corpus_size_N": 9,
   "entries": [
     {
       "term": "agent",
@@ -97,6 +97,22 @@
       ]
     },
     {
+      "term": "httpcloak",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
+      "term": "import",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
       "term": "ip",
       "type": "keyword",
       "doc_freq": 1,
@@ -113,11 +129,27 @@
       ]
     },
     {
+      "term": "node",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
       "term": "persistent",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "process",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -185,6 +217,14 @@
       ]
     },
     {
+      "term": "teardown",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
       "term": "turnstile",
       "type": "keyword",
       "doc_freq": 1,
@@ -203,9 +243,10 @@
     {
       "term": "windows",
       "type": "keyword",
-      "doc_freq": 1,
+      "doc_freq": 2,
       "page_ids": [
-        "pit-2026-07-chrome-cdp-cookie-lockout"
+        "pit-2026-07-chrome-cdp-cookie-lockout",
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -222,6 +263,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "上的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -257,6 +306,14 @@
       ]
     },
     {
+      "term": "中止",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
       "term": "主要",
       "type": "keyword",
       "doc_freq": 1,
@@ -286,6 +343,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "光所",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -321,6 +386,14 @@
       ]
     },
     {
+      "term": "出碼",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
       "term": "制走",
       "type": "keyword",
       "doc_freq": 1,
@@ -350,6 +423,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "吃光",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -398,6 +479,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "在",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -470,6 +559,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "所有",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -566,6 +663,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "有退",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {
@@ -790,6 +895,14 @@
       ]
     },
     {
+      "term": "讓",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
       "term": "贏家",
       "type": "keyword",
       "doc_freq": 1,
@@ -803,6 +916,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "退出",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     {

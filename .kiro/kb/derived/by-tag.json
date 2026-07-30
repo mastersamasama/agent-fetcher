@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-07-30T07:52:23Z",
-  "total_tags": 36,
+  "generated_at": "2026-07-30T08:55:30Z",
+  "total_tags": 41,
   "tags": {
     "403": {
       "page_count": 1,
@@ -10,11 +10,12 @@
       ]
     },
     "agent-fetch": {
-      "page_count": 3,
+      "page_count": 4,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export",
         "pit-2026-07-agent-fetch-target-select",
-        "pit-2026-07-extractor-figure-loss"
+        "pit-2026-07-extractor-figure-loss",
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     "app-bound-encryption": {
@@ -90,6 +91,12 @@
         "pit-2026-07-agent-fetch-media-export"
       ]
     },
+    "exit-code": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
     "exit-ip": {
       "page_count": 1,
       "page_ids": [
@@ -120,6 +127,12 @@
         "conv-2026-07-patchright-real-chrome"
       ]
     },
+    "httpcloak": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
     "image-aware": {
       "page_count": 1,
       "page_ids": [
@@ -130,6 +143,12 @@
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    "native-binding": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     "patchright": {
@@ -148,6 +167,12 @@
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "quirk": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     "readability": {
@@ -192,6 +217,12 @@
         "pit-2026-07-agent-fetch-target-select"
       ]
     },
+    "teardown": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
     "text-density": {
       "page_count": 1,
       "page_ids": [
@@ -217,9 +248,10 @@
       ]
     },
     "windows": {
-      "page_count": 1,
+      "page_count": 2,
       "page_ids": [
-        "pit-2026-07-chrome-cdp-cookie-lockout"
+        "pit-2026-07-chrome-cdp-cookie-lockout",
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     }
   }

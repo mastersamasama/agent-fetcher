@@ -118,6 +118,29 @@
       ],
       "last_updated": "2026-07-30T00:00:00Z"
     },
+    "pit-2026-07-httpcloak-teardown-exit-code": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-httpcloak-teardown-exit-code.md",
+      "title": "Import httpcloak 讓 Windows 上的 Node process 在 teardown 中止，吃光所有退出碼",
+      "domain": "infra",
+      "scope": "infra",
+      "scope_secondary": "cli",
+      "confidence": 0.95,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "Windows 上 import httpcloak 會在 teardown 中止 process(0xC0000409)；隔離到 child process 讀 stdout",
+      "tags": [
+        "httpcloak",
+        "native-binding",
+        "windows",
+        "exit-code",
+        "teardown",
+        "agent-fetch",
+        "quirk"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
     "pit-2026-07-searxng-dual-403": {
       "type": "pitfalls",
       "path": "wiki/pitfalls/pit-2026-07-searxng-dual-403.md",
@@ -166,7 +189,8 @@
     "agent-fetch": [
       "pit-2026-07-agent-fetch-media-export",
       "pit-2026-07-agent-fetch-target-select",
-      "pit-2026-07-extractor-figure-loss"
+      "pit-2026-07-extractor-figure-loss",
+      "pit-2026-07-httpcloak-teardown-exit-code"
     ],
     "app-bound-encryption": [
       "pit-2026-07-chrome-cdp-cookie-lockout"
@@ -205,6 +229,9 @@
     "deep-import": [
       "pit-2026-07-agent-fetch-media-export"
     ],
+    "exit-code": [
+      "pit-2026-07-httpcloak-teardown-exit-code"
+    ],
     "exit-ip": [
       "pit-2026-07-turnstile-ip-reputation"
     ],
@@ -220,11 +247,17 @@
     "headed": [
       "conv-2026-07-patchright-real-chrome"
     ],
+    "httpcloak": [
+      "pit-2026-07-httpcloak-teardown-exit-code"
+    ],
     "image-aware": [
       "pit-2026-07-extractor-figure-loss"
     ],
     "media": [
       "pit-2026-07-agent-fetch-media-export"
+    ],
+    "native-binding": [
+      "pit-2026-07-httpcloak-teardown-exit-code"
     ],
     "patchright": [
       "conv-2026-07-patchright-real-chrome"
@@ -234,6 +267,9 @@
     ],
     "profile": [
       "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "quirk": [
+      "pit-2026-07-httpcloak-teardown-exit-code"
     ],
     "readability": [
       "pit-2026-07-extractor-figure-loss"
@@ -256,6 +292,9 @@
     "targetSelector": [
       "pit-2026-07-agent-fetch-target-select"
     ],
+    "teardown": [
+      "pit-2026-07-httpcloak-teardown-exit-code"
+    ],
     "text-density": [
       "pit-2026-07-extractor-figure-loss"
     ],
@@ -269,25 +308,26 @@
       "pit-2026-07-searxng-dual-403"
     ],
     "windows": [
-      "pit-2026-07-chrome-cdp-cookie-lockout"
+      "pit-2026-07-chrome-cdp-cookie-lockout",
+      "pit-2026-07-httpcloak-teardown-exit-code"
     ]
   },
   "stats": {
-    "total_pages": 8,
+    "total_pages": 9,
     "by_type": {
       "conventions": 2,
-      "pitfalls": 6
+      "pitfalls": 7
     },
     "by_confidence_tier": {
-      "0.9+": 6,
+      "0.9+": 7,
       "0.8-0.9": 1,
       "0.7-0.8": 1,
       "0.6-0.7": 0,
       "<0.6": 0
     },
     "by_status": {
-      "active": 8
+      "active": 9
     }
   },
-  "last_updated": "2026-07-30T07:52:23Z"
+  "last_updated": "2026-07-30T08:55:30Z"
 }

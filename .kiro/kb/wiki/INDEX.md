@@ -1,7 +1,7 @@
 # Wiki 索引（scope 視圖）
 
 _由 kb_reindex.py 自動生成 — 請勿手改。按 scope 分節，檢索時可整節跳過不相關 scope。_
-_generated_at: 2026-07-30T07:52:23Z_
+_generated_at: 2026-07-30T08:55:30Z_
 
 ## scope: browser-automation (3)
 
@@ -14,6 +14,10 @@ _generated_at: 2026-07-30T07:52:23Z_
 - `pit-2026-07-agent-fetch-media-export` [pitfalls] agent-fetch 的 extractMedia 只能從 dist/extract 匯入，套件根不 re-export — extractMedia 只能從 dist/extract 匯入，套件根不 re-export；改讀 FetchResult.media
 - `pit-2026-07-agent-fetch-target-select` [pitfalls] agent-fetch 的 targetSelector 不會強制走選擇器策略 — targetSelector 不強制選擇器策略，仍與其他策略比字數；需檢查回傳 method
 - `pit-2026-07-extractor-figure-loss` [pitfalls] 多策略抽取器按文字量選贏家，圖片零成本被靜默丟棄 — text-density 選 winner 只比字數，圖片零成本被丟棄；需同時評 figure 存活
+
+## scope: infra (1)
+
+- `pit-2026-07-httpcloak-teardown-exit-code` [pitfalls] Import httpcloak 讓 Windows 上的 Node process 在 teardown 中止，吃光所有退出碼 — Windows 上 import httpcloak 會在 teardown 中止 process(0xC0000409)；隔離到 child process 讀 stdout
 
 ## scope: robots-compliance (1)
 

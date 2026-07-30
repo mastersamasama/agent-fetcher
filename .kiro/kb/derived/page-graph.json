@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-07-30T07:52:23Z",
-  "node_count": 8,
+  "generated_at": "2026-07-30T08:55:30Z",
+  "node_count": 9,
   "edge_count": 5,
   "nodes": [
     "conv-2026-07-patchright-real-chrome",
@@ -10,6 +10,7 @@
     "pit-2026-07-agent-fetch-target-select",
     "pit-2026-07-chrome-cdp-cookie-lockout",
     "pit-2026-07-extractor-figure-loss",
+    "pit-2026-07-httpcloak-teardown-exit-code",
     "pit-2026-07-searxng-dual-403",
     "pit-2026-07-turnstile-ip-reputation"
   ],

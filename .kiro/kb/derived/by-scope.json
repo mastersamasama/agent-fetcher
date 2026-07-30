@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-07-30T07:52:23Z",
-  "total_scopes": 4,
+  "generated_at": "2026-07-30T08:55:30Z",
+  "total_scopes": 5,
   "scopes": {
     "browser-automation": {
       "page_count": 3,
@@ -17,6 +17,12 @@
         "pit-2026-07-agent-fetch-media-export",
         "pit-2026-07-agent-fetch-target-select",
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "infra": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code"
       ]
     },
     "robots-compliance": {
