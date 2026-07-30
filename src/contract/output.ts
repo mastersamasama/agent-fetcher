@@ -23,7 +23,7 @@ export function newNonce(): string {
 }
 
 export interface Provenance {
-  stage_used: 'http';
+  stage_used: 'http' | 'browser' | 'stealth';
   attempts: Array<{ stage: string; exit: string; result: 'ok' | 'blocked' | 'error'; reason: string | null }>;
   proxy: { mode: 'auto' | 'passive' | 'off'; node: string | null };
   cache: { hit: boolean; cached_at: string | null; age_seconds: number | null };

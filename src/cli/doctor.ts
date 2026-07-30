@@ -9,6 +9,7 @@ import { createConnection } from 'node:net';
 import { access, mkdir } from 'node:fs/promises';
 import { loadConfig, configPath } from '../config.js';
 import { probeSearxng } from '../retrieve/channels.js';
+import { browserAvailability } from '../acquire/browser.js';
 import { EXIT } from '../contract/errors.js';
 
 export type CheckStatus = 'ok' | 'degraded' | 'failed';
@@ -110,6 +111,21 @@ export async function runDoctor(asJson: boolean): Promise<number> {
     detail: cacheDetail,
     required_for: 'af get --images path',
     remediation: cacheStatus === 'ok' ? null : 'Set AF_CACHE_DIR to a writable location.',
+  });
+
+  // by design: display availability is checked here rather than discovered as a
+  // launch crash. The browser stage needs an interactive desktop session AND real
+  // Chrome, and both absences have distinct remediations.
+  const browser = await browserAvailability();
+  checks.push({
+    key: 'browser-stage',
+    status: browser === null ? 'ok' : 'degraded',
+    detail:
+      browser === null
+        ? 'real Chrome present and an interactive desktop session is available (note: this stage opens a VISIBLE window)'
+        : browser.reason,
+    required_for: 'escalation for client-rendered pages and af login',
+    remediation: browser?.remediation ?? null,
   });
 
   // by design: an actual ?format=json query, not a reachability ping. The JSON API

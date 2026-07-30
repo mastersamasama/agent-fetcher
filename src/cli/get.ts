@@ -21,6 +21,8 @@ import { classify, escalationAdvice, type Classification } from '../acquire/dete
 import { RobotsService, type RobotsVerdict } from '../acquire/robots.js';
 import { HostLimiter, DEFAULT_POLICY } from '../acquire/limiter.js';
 import { DocumentCache, ANONYMOUS, type StageClass } from '../store/cache.js';
+import { SessionVault } from '../store/sessions.js';
+import { browserFetch, browserAvailability, profileDir } from '../acquire/browser.js';
 import { EXIT, afError, type ExitName } from '../contract/errors.js';
 import {
   CONTRACT_VERSION,
@@ -43,6 +45,8 @@ export interface GetFlags {
   maxAgeSeconds?: number | undefined;
   ignoreRobots: boolean;
   sessionId?: string | undefined;
+  /** `http` pins the cheap stage; `auto` lets the classifier escalate. */
+  stage: 'auto' | 'http';
 }
 
 /** Conservative canonicalisation for identity: never merges distinct resources. */
@@ -243,8 +247,20 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       }
     }
 
+    // ---- session --------------------------------------------------------
+    // by design: only this host's cookies are injected. Sending the whole jar would
+    // hand one site's credentials to every other site the tool touches.
+    let sessionCookies: Record<string, string> | undefined;
+    if (flags.sessionId) {
+      const vault = new SessionVault(join(cfg.cacheDir, 'sessions'));
+      const stored = (await vault.load(flags.sessionId)) ?? (await vault.forHost(host));
+      if (stored) sessionCookies = SessionVault.cookiesForHost(stored, host);
+    }
+
     // ---- transport ------------------------------------------------------
     let fetched: CachedFetch;
+    let stageUsed: StageClass = 'http';
+    const attempts: Array<{ stage: string; exit: string; result: 'ok' | 'blocked' | 'error'; reason: string | null }> = [];
     if (cached) {
       fetched = cached;
     } else {
@@ -254,6 +270,7 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
           timeout: deadline,
           includeRawHtml: true,
           ...(flags.proxy ? { proxy: flags.proxy } : {}),
+          ...(sessionCookies ? { cookies: sessionCookies } : {}),
         });
       } catch (e) {
         emit(
@@ -297,8 +314,10 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
         extractedWordCount: fr.extractedWordCount ?? null,
         isAccessibleForFree: fr.isAccessibleForFree ?? null,
       };
+      attempts.push({ stage: 'http', exit: 'default', result: 'ok', reason: null });
       if (flags.cache !== 'off') await cache.set(keyParts, fetched);
     }
+    if (cached) attempts.push({ stage: 'http', exit: 'cache', result: 'ok', reason: 'cache_hit' });
 
     // ---- extract --------------------------------------------------------
     const outcome = await extract(fetched.rawHtml, fetched.finalUrl);
@@ -319,13 +338,63 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       isAccessibleForFree: outcome?.isAccessibleForFree ?? fetched.isAccessibleForFree,
     });
 
-    const advice = escalationAdvice(cls, outcome?.uncapturableFigures ?? 0);
-    const fail = failureFor(cls, url, {
+    let advice = escalationAdvice(cls, outcome?.uncapturableFigures ?? 0);
+    let effectiveOutcome = outcome;
+    let effectiveCls = cls;
+
+    // ---- BROWSER escalation ---------------------------------------------
+    // by design: only on the TRANSPORT axis. An empty extraction or a rendered
+    // paywall is a capability gap; rotating exits would spend the cheapest variable
+    // we have on a problem it cannot touch.
+    if (advice.escalate && advice.axis === 'transport' && flags.stage !== 'http') {
+      const unavailable = await browserAvailability();
+      if (unavailable) {
+        attempts.push({ stage: 'browser', exit: 'n/a', result: 'error', reason: unavailable.reason });
+      } else {
+        process.stderr.write(
+          'af: escalating to the browser stage — this opens a VISIBLE window and is slow.\n',
+        );
+        const b = await browserFetch(url, {
+          userDataDir: flags.sessionId ? join(cfg.cacheDir, 'profiles', 'login') : profileDir(cfg.cacheDir, 0),
+          timeoutMs: Math.max(30_000, deadline),
+          proxy: flags.proxy,
+          waitUntil: 'networkidle',
+        });
+        attempts.push({
+          stage: 'browser',
+          exit: 'default',
+          result: b.ok ? 'ok' : 'error',
+          reason: b.error,
+        });
+        if (b.ok && b.html) {
+          const bOut = await extract(b.html, b.finalUrl);
+          const bText = bOut?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
+          // Only adopt the browser result if it actually recovered more.
+          if (bOut && bText.length > extractedText.length) {
+            stageUsed = 'browser';
+            effectiveOutcome = bOut;
+            fetched = { ...fetched, rawHtml: b.html, finalUrl: b.finalUrl, status: b.status ?? fetched.status };
+            effectiveCls = classify({
+              status: b.status ?? 0,
+              headers: {},
+              rawHtml: b.html,
+              extractedText: bText,
+              declaredWordCount: bOut.declaredWordCount,
+              extractedWordCount: null,
+              isAccessibleForFree: bOut.isAccessibleForFree,
+            });
+            advice = escalationAdvice(effectiveCls, bOut.uncapturableFigures);
+          }
+        }
+      }
+    }
+
+    const fail = failureFor(effectiveCls, url, {
       escalation: advice,
       charset: cs,
       robots: robotsVerdict,
     });
-    if (fail || !outcome) {
+    if (fail || !effectiveOutcome) {
       emit(
         fail ??
           afError('EXTRACTION_EMPTY', 'No extractor produced content.', { raw_bytes: fetched.rawHtml.length }, {
@@ -344,8 +413,8 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       source_url: url,
       final_url: fetched.finalUrl,
       fetch_context: { referer: fetched.finalUrl, user_agent: null, proxy: flags.proxy ?? null },
-      assets: outcome.assets,
-      counts: countsOf(outcome.assets),
+      assets: effectiveOutcome.assets,
+      counts: countsOf(effectiveOutcome.assets),
     };
 
     if (flags.images === 'path') {
@@ -361,7 +430,7 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       });
     }
 
-    let md = outcome.markdown;
+    let md = effectiveOutcome.markdown;
     if (flags.images === 'path') {
       for (const a of manifest.assets) {
         if (a.status === 'downloaded' && a.local_path) {
@@ -379,7 +448,7 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
     let nonce = newNonce();
     while (contentCollidesWithMarker(text, nonce)) nonce = newNonce();
 
-    const detectors = cls.kind === 'soft_degraded' ? [...cls.detectors] : [];
+    const detectors = effectiveCls.kind === 'soft_degraded' ? [...effectiveCls.detectors] : [];
     if (misdecoded) detectors.push('legacy_charset_misdecode');
 
     const manifestPath = join(assetsDir, 'assets.json');
@@ -394,20 +463,20 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       final_url: fetched.finalUrl,
       content_nonce: nonce,
       page_derived: {
-        title: sanitisePageString(outcome.title ?? fetched.title),
-        lang: sanitisePageString(outcome.lang ?? fetched.lang, 20),
-        byline: sanitisePageString(outcome.byline ?? fetched.byline, 120),
+        title: sanitisePageString(effectiveOutcome.title ?? fetched.title),
+        lang: sanitisePageString(effectiveOutcome.lang ?? fetched.lang, 20),
+        byline: sanitisePageString(effectiveOutcome.byline ?? fetched.byline, 120),
       },
       content_md: text,
       provenance: {
-        stage_used: 'http',
-        attempts: [{ stage: 'http', exit: 'default', result: 'ok', reason: null }],
+        stage_used: stageUsed,
+        attempts,
         proxy: { mode: flags.proxy ? 'passive' : cfg.proxy.mode, node: null },
         cache: { hit: cached !== null, cached_at: cachedAt, age_seconds: cacheAge },
         robots: { decision: robotsVerdict.decision, source: robotsVerdict.source },
-        extractor: outcome.strategy,
-        extractor_selection_reason: outcome.selection_reason,
-        extractor_candidates: outcome.candidates,
+        extractor: effectiveOutcome.strategy,
+        extractor_selection_reason: effectiveOutcome.selection_reason,
+        extractor_candidates: effectiveOutcome.candidates,
         charset: cs.declared,
         charset_source: cs.source,
         mojibake_ratio: Number(mojibakeRatio(extractedText).toFixed(4)),
@@ -418,13 +487,13 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       assets: {
         manifest_path: manifestPath,
         counts: manifest.counts,
-        uncapturable_figures: outcome.uncapturableFigures,
+        uncapturable_figures: effectiveOutcome.uncapturableFigures,
       },
       degraded: detectors.length > 0,
       degradation: detectors.length
         ? {
             detectors,
-            declared_word_count: outcome.declaredWordCount ?? fetched.declaredWordCount,
+            declared_word_count: effectiveOutcome.declaredWordCount ?? fetched.declaredWordCount,
             extracted_word_count: fetched.extractedWordCount,
           }
         : null,

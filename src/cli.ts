@@ -10,6 +10,7 @@
 import { runGet, type GetFlags } from './cli/get.js';
 import { runSearch, type SearchFlags } from './cli/search.js';
 import { runAdaptorLs, runAdaptorTest } from './cli/adaptor.js';
+import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
 import { runDoctor } from './cli/doctor.js';
 import { EXIT } from './contract/errors.js';
 
@@ -18,6 +19,8 @@ const USAGE = `af — AI-first data acquisition
 Usage:
   af get <url> [options]
   af search <query> [options]
+  af login <url> --i-am-a-human   (human-only; opens a visible browser)
+  af sessions ls [--json] | rm <id>
   af adaptor ls [--json|--markdown]
   af adaptor test <@label> [query] [--json]
   af doctor [--json]
@@ -35,6 +38,7 @@ af get options:
   --max-age <s>          demand content fresher than the configured TTL
   --session <id>         attach a stored session; cache entries stay scoped to it
   --ignore-robots        explicit override; recorded in provenance
+  --stage auto|http      http pins the cheap stage; auto may open a browser
 
 af search options:
   --source @label        repeatable; omit for a general web search
@@ -63,6 +67,26 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === '--version') {
     process.stdout.write('0.0.1\n');
     return EXIT.OK;
+  }
+
+  if (cmd === 'login') {
+    const positional = rest.filter((a) => !a.startsWith('--'));
+    const url = positional[0];
+    if (!url) return fail('login requires a <url>');
+    const waitIdx = rest.indexOf('--wait');
+    const wait = waitIdx >= 0 ? Number.parseInt(rest[waitIdx + 1] ?? '300', 10) : 300;
+    return runLogin(url, { iAmAHuman: rest.includes('--i-am-a-human'), waitSeconds: Number.isFinite(wait) ? wait : 300 });
+  }
+
+  if (cmd === 'sessions') {
+    const sub = rest[0];
+    if (sub === 'ls') return runSessionsLs(rest.includes('--json'));
+    if (sub === 'rm') {
+      const id = rest[1];
+      if (!id) return fail('sessions rm requires an <id>');
+      return runSessionsRm(id);
+    }
+    return fail('sessions takes: ls | rm <id>');
   }
 
   if (cmd === 'search') {
@@ -121,7 +145,7 @@ async function main(argv: string[]): Promise<number> {
     const url = positional[0];
     if (!url) return fail('get requires a <url>');
 
-    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false };
+    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, stage: 'auto' };
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       switch (a) {
@@ -148,6 +172,12 @@ async function main(argv: string[]): Promise<number> {
           const v = rest[++i];
           if (!v) return fail('--proxy needs a url');
           flags.proxy = v;
+          break;
+        }
+        case '--stage': {
+          const v = rest[++i];
+          if (v !== 'auto' && v !== 'http') return fail('--stage must be auto or http');
+          flags.stage = v;
           break;
         }
         case '--ignore-robots':
