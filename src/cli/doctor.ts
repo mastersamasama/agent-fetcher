@@ -49,11 +49,23 @@ export async function runDoctor(asJson: boolean): Promise<number> {
     remediation: major >= 20 ? null : 'Install Node 20 or newer.',
   });
 
-  // transport library — the whole HTTP stage rests on it
+  // Transport is probed THROUGH the worker subprocess, never imported here.
+  //
+  // by design: `af doctor` is the command an agent is told to run when something is
+  // wrong. Importing the transport would load the native binding whose teardown
+  // aborts the process on Windows, so the diagnostic itself would return a crash
+  // code — the one command that must always answer cleanly.
   let transport: CheckStatus = 'ok';
-  let transportDetail = 'loadable';
+  let transportDetail = 'worker reachable (isolated in a child process)';
   try {
-    await import('@teng-lin/agent-fetch');
+    const { transportFetch } = await import('../transport/client.js');
+    // Any structured answer proves the worker ran; the connection failure to a dead
+    // local port is expected and is not what we are testing.
+    const probe = await transportFetch({ url: 'http://127.0.0.1:1/', timeout: 2000 });
+    if (probe.error === 'transport_no_output' || probe.error === 'transport_bad_output') {
+      transport = 'failed';
+      transportDetail = `worker produced no usable output (${probe.error})`;
+    }
   } catch (e) {
     transport = 'failed';
     transportDetail = String(e).slice(0, 160);
@@ -63,7 +75,10 @@ export async function runDoctor(asJson: boolean): Promise<number> {
     status: transport,
     detail: transportDetail,
     required_for: 'af get',
-    remediation: transport === 'ok' ? null : 'npm i @teng-lin/agent-fetch (native binding may need a prebuild for this platform).',
+    remediation:
+      transport === 'ok'
+        ? null
+        : 'npm i (the transport ships a native binding; a missing prebuild for this platform shows up here).',
   });
 
   // extraction stack

@@ -5,7 +5,7 @@
  * shape. A schema-valid adaptor whose selectors match nothing is the common failure,
  * and it is invisible to validation alone.
  */
-import { httpFetch } from '@teng-lin/agent-fetch';
+import { transportFetch } from '../transport/client.js';
 import { AdaptorRegistry, channelName, expandQueryTemplate, type Adaptor } from '../retrieve/registry.js';
 import { nativeSearch, searxngSearch } from '../retrieve/channels.js';
 import { EXIT, afError } from '../contract/errors.js';
@@ -73,7 +73,7 @@ export async function runAdaptorTest(label: string, query: string, asJson: boole
     if (ch.kind === 'native') {
       const r = await nativeSearch(ch, query, 5, async (url) => {
         try {
-          const res = await httpFetch(url, { timeout: 15000, includeRawHtml: true });
+          const res = await transportFetch({ url, timeout: 15000, includeRawHtml: true });
           return { status: res.statusCode ?? (res.success ? 200 : 0), html: res.rawHtml ?? '' };
         } catch {
           return null;

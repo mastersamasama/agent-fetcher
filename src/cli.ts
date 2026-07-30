@@ -7,7 +7,7 @@
  * than shipped with guessed semantics — an undefined output mode in a tool whose
  * whole value is its output contract is worse than a missing feature.
  */
-import { runGet, type GetFlags } from './cli/get.js';
+import { runGetBatch, type GetFlags } from './cli/get.js';
 import { runSearch, type SearchFlags } from './cli/search.js';
 import { runAdaptorLs, runAdaptorTest } from './cli/adaptor.js';
 import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
@@ -18,7 +18,7 @@ import { EXIT } from './contract/errors.js';
 const USAGE = `af — AI-first data acquisition
 
 Usage:
-  af get <url> [options]
+  af get <url> [<url>...] [options]
   af search <query> [options]
   af login <url> --i-am-a-human   (human-only; opens a visible browser)
   af sessions ls [--json] | rm <id>
@@ -150,9 +150,9 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'get') {
-    const positional = rest.filter((a) => !a.startsWith('--'));
-    const url = positional[0];
-    if (!url) return fail('get requires a <url>');
+    const valueFlags = new Set(['--max-chars', '--images', '--proxy', '--deadline', '--cache', '--max-age', '--session', '--stage']);
+    const urls = rest.filter((a, i) => !a.startsWith('--') && !valueFlags.has(rest[i - 1] ?? ''));
+    if (urls.length === 0) return fail('get requires at least one <url>');
 
     const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, stage: 'auto', allowChallenge: false };
     for (let i = 0; i < rest.length; i++) {
@@ -222,15 +222,44 @@ async function main(argv: string[]): Promise<number> {
           if (a.startsWith('--')) return fail(`unknown flag ${a}`);
       }
     }
-    return runGet(url, flags);
+    return runGetBatch(urls, flags);
   }
 
   return fail(`unknown command ${cmd}`);
 }
 
+/**
+ * Exit handling.
+ *
+ * by design: `process.exitCode` plus an explicit flush, NOT `process.exit(code)`.
+ * On Windows, exiting while stdout still holds buffered async writes aborts the
+ * process with STATUS_STACK_BUFFER_OVERRUN (0xC0000409) — the caller then sees a
+ * crash code instead of the exit code, which silently destroys the entire contract
+ * this tool exists to provide. Verified: every command returned 3221226505 before
+ * this was fixed.
+ *
+ * by design: this function deliberately does NOT import the transport to close its
+ * sessions. Doing so would load the very module whose teardown causes the abort — the
+ * transport lives in a child process (see transport/worker.ts) precisely so the parent
+ * never touches it, and the child owns its own cleanup.
+ */
+async function shutdown(code: number): Promise<never> {
+  await new Promise<void>((resolve) => {
+    if (process.stdout.write('')) resolve();
+    else process.stdout.once('drain', () => resolve());
+  });
+  process.exitCode = code;
+  // Last resort: if a stray handle still holds the loop open, leave anyway — but only
+  // after stdout has drained, so the payload is never truncated.
+  const timer = setTimeout(() => process.exit(code), 1500);
+  timer.unref();
+  return undefined as never;
+}
+
 main(process.argv.slice(2))
-  .then((code) => process.exit(code))
-  .catch((e) => {
-    process.stderr.write(`af: unhandled: ${String(e)}\n`);
-    process.exit(EXIT.NETWORK);
+  .then((code) => shutdown(code))
+  .catch(async (e) => {
+    process.stderr.write(`af: unhandled: ${String(e)}
+`);
+    await shutdown(EXIT.NETWORK);
   });

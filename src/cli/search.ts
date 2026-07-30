@@ -8,7 +8,7 @@
  * dedicated sub-object (JSON) or inside the nonce block (markdown), never beside
  * control fields.
  */
-import { httpFetch } from '@teng-lin/agent-fetch';
+import { transportFetch } from '../transport/client.js';
 import { mergeResults, type ChannelReport, type RawResult } from '../retrieve/merge.js';
 import { AdaptorRegistry, channelName, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
 import { searxngSearch, nativeSearch, probeSearxng, emptyReport } from '../retrieve/channels.js';
@@ -46,7 +46,7 @@ async function runChannel(
     }
     const r = await nativeSearch(ch, query, limit, async (url) => {
       try {
-        const res = await httpFetch(url, { timeout: 15000, includeRawHtml: true });
+        const res = await transportFetch({ url, timeout: 15000, includeRawHtml: true });
         return { status: res.statusCode ?? (res.success ? 200 : 0), html: res.rawHtml ?? '' };
       } catch {
         return null;

@@ -23,13 +23,13 @@
  * identity-bound cookie dropping, and it fully governs the browser stages. Anything
  * else would be a claim the transport cannot honour.
  */
-import { httpFetch } from '@teng-lin/agent-fetch';
-import { browserFetch, browserAvailability, profileDir } from './browser.js';
+import { transportFetch } from '../transport/client.js';
+import { browserFetch, browserAvailability, profileDir, type BrowserSession } from './browser.js';
 import { stealthFetch, stealthAvailability } from './stealth.js';
 import { classify, escalationAdvice, type Classification } from './detect.js';
 import { ExitPool, mintPersona, rotate, type ExitIdentity, type Persona } from './persona.js';
 import { LadderMemory, exitClass, stageRank, type StageClass } from './ladder.js';
-import { extract, type ExtractOutcome } from '../transform/extract.js';
+import { extract, type ExtractOutcome, type UpstreamExtraction } from '../transform/extract.js';
 
 export interface Attempt {
   stage: StageClass;
@@ -55,6 +55,11 @@ export interface AcquireInput {
   /** Escape hatch for the gated top stage; never inferred. */
   allowChallenge: boolean;
   onNotice?: (msg: string) => void;
+  /**
+   * Reused across a batch so an 8.5s browser cold start is paid once, not per URL.
+   * Absent for a single fetch, where a throwaway context is simpler.
+   */
+  browserSession?: BrowserSession | undefined;
 }
 
 export interface AcquireOutput {
@@ -80,6 +85,11 @@ interface StageResult {
   error: string | null;
   observedUserAgent: string | null;
   personaApplied: Attempt['persona_applied'];
+  /**
+   * Only the HTTP stage carries one — the transport worker computes it for free.
+   * Browser stages return raw HTML alone, so extraction there has one candidate.
+   */
+  upstream?: UpstreamExtraction | null;
 }
 
 async function runStage(
@@ -92,7 +102,8 @@ async function runStage(
 
   if (stage === 'http') {
     try {
-      const r = await httpFetch(url, {
+      const r = await transportFetch({
+        url,
         timeout: input.deadlineMs,
         includeRawHtml: true,
         // The persona chooses the preset; httpcloak derives a coherent UA from it.
@@ -102,12 +113,23 @@ async function runStage(
       });
       return {
         ok: Boolean(r.rawHtml),
-        status: r.statusCode ?? null,
-        finalUrl: r.url ?? url,
+        status: r.statusCode,
+        finalUrl: r.url,
         html: r.rawHtml ?? '',
         error: r.rawHtml ? null : (r.error ?? 'no_body'),
         observedUserAgent: null,
         personaApplied: 'preset_only',
+        // Free of charge: the worker already ran the upstream extractor, so its
+        // candidate travels back as data rather than being recomputed here.
+        upstream: {
+          contentHtml: r.content,
+          method: r.extractionMethod,
+          title: r.title,
+          lang: r.lang,
+          byline: r.byline,
+          declaredWordCount: r.declaredWordCount,
+          isAccessibleForFree: r.isAccessibleForFree,
+        },
       };
     } catch (e) {
       return {
@@ -128,12 +150,14 @@ async function runStage(
       return { ok: false, status: null, finalUrl: url, html: '', error: un.reason, observedUserAgent: null, personaApplied: 'none' };
     }
     input.onNotice?.('escalating to the browser stage — this opens a VISIBLE window and is slow');
-    const b = await browserFetch(url, {
-      userDataDir: profileDir(input.cacheDir, 0),
-      timeoutMs: Math.max(30_000, input.deadlineMs),
-      proxy,
-      waitUntil: 'networkidle',
-    });
+    const b = input.browserSession
+      ? await input.browserSession.fetch(url, 'networkidle')
+      : await browserFetch(url, {
+          userDataDir: profileDir(input.cacheDir, 0),
+          timeoutMs: Math.max(30_000, input.deadlineMs),
+          proxy,
+          waitUntil: 'networkidle',
+        });
     return { ...b, personaApplied: 'browser_observed' };
   }
 
@@ -153,7 +177,7 @@ async function runStage(
 
 /** Extract and classify one stage result. */
 async function evaluate(r: StageResult, sessionAttached: boolean) {
-  const outcome = r.html ? await extract(r.html, r.finalUrl) : null;
+  const outcome = r.html ? await extract(r.html, r.finalUrl, r.upstream ?? null) : null;
   const text = outcome?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
   const cls = classify({
     status: r.status ?? 0,

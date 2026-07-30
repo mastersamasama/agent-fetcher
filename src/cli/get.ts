@@ -15,12 +15,13 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { httpFetch } from '@teng-lin/agent-fetch';
+import { transportFetch } from '../transport/client.js';
 import { downloadAssets } from '../transform/download.js';
 import { countsOf, docId, type AssetManifest } from '../transform/assets.js';
 import { declaredCharset, suspectsLegacyMisdecode, mojibakeRatio } from '../transform/charset.js';
 import { acquire } from '../acquire/orchestrate.js';
 import { ExitPool } from '../acquire/persona.js';
+import { BrowserSession, profileDir } from '../acquire/browser.js';
 import { LadderMemory, type StageClass } from '../acquire/ladder.js';
 import { RobotsService, type RobotsVerdict } from '../acquire/robots.js';
 import { HostLimiter, DEFAULT_POLICY } from '../acquire/limiter.js';
@@ -130,7 +131,7 @@ function failureFor(c: Classification, url: string, extraEvidence: Record<string
   }
 }
 
-export async function runGet(url: string, flags: GetFlags): Promise<number> {
+export async function runGet(url: string, flags: GetFlags, shared?: BrowserSession): Promise<number> {
   const cfg = await loadConfig();
   const started = Date.now();
   const canonical = canonicaliseForFetch(url);
@@ -156,7 +157,8 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
   // stays distinguishable from "blocked" without pulling robots.txt through a browser.
   const robots = new RobotsService(async (robotsUrl) => {
     try {
-      const r = await httpFetch(robotsUrl, {
+      const r = await transportFetch({
+        url: robotsUrl,
         timeout: Math.min(8000, deadline),
         includeRawHtml: true,
         ...(flags.proxy ? { proxy: flags.proxy } : {}),
@@ -462,4 +464,38 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
   } finally {
     await slot.release();
   }
+}
+
+
+/**
+ * `af get <url> [<url>...]`
+ *
+ * by design: a batch shares ONE browser context, so the browser stage's cold start is
+ * paid once rather than per URL. This is the cheap answer to the same problem a
+ * cross-invocation daemon would solve, without an IPC surface holding live sessions.
+ *
+ * Exit code is the worst outcome in the batch, so a caller that checks only the code
+ * is never told everything succeeded when one URL did not.
+ */
+export async function runGetBatch(urls: string[], flags: GetFlags): Promise<number> {
+  if (urls.length === 1) return runGet(urls[0]!, flags);
+
+  const cfg = await loadConfig();
+  const shared = new BrowserSession({
+    userDataDir: profileDir(cfg.cacheDir, 0),
+    timeoutMs: Math.max(30_000, flags.deadlineMs ?? cfg.defaults.deadlineMs),
+    proxy: flags.proxy,
+  });
+  let worst: number = EXIT.OK;
+  try {
+    for (const [i, u] of urls.entries()) {
+      if (!flags.json && i > 0) process.stdout.write('\n');
+      process.stderr.write(`af: [${i + 1}/${urls.length}] ${u}\n`);
+      const code = await runGet(u, flags, shared);
+      if (code !== EXIT.OK) worst = code;
+    }
+  } finally {
+    await shared.close();
+  }
+  return worst;
 }

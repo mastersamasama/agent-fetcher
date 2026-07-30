@@ -19,7 +19,6 @@ import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
 // @ts-expect-error -- no bundled types
 import { gfm } from 'turndown-plugin-gfm';
-import { extractFromHtml } from '@teng-lin/agent-fetch';
 import { stakeAssets, type AssetRecord, type MinimalElement } from './assets.js';
 
 /**
@@ -95,6 +94,24 @@ export function readabilityCandidate(rawHtml: string): Candidate | null {
   }
 }
 
+/**
+ * The upstream extraction, handed in as DATA.
+ *
+ * by design: this module must not import the transport package. Importing anything
+ * from its root pulls in the native binding whose teardown aborts the process on
+ * Windows, which would break every exit code the tool reports. The transport worker
+ * already computes this result, so it travels as a value instead.
+ */
+export interface UpstreamExtraction {
+  contentHtml: string | null;
+  method: string | null;
+  title: string | null;
+  lang: string | null;
+  byline: string | null;
+  declaredWordCount: number | null;
+  isAccessibleForFree: boolean | null;
+}
+
 export interface UpstreamCandidateResult {
   candidate: Candidate | null;
   title: string | null;
@@ -105,37 +122,26 @@ export interface UpstreamCandidateResult {
 }
 
 /** The upstream multi-strategy extractor, treated as one candidate among others. */
-export async function upstreamCandidate(rawHtml: string, url: string): Promise<UpstreamCandidateResult> {
-  const empty: UpstreamCandidateResult = {
-    candidate: null,
-    title: null,
-    lang: null,
-    byline: null,
-    declaredWordCount: null,
-    isAccessibleForFree: null,
-  };
-  try {
-    const e = await extractFromHtml(rawHtml, url);
-    if (!e) return empty;
-    const html = e.content ?? '';
-    return {
-      candidate: html
-        ? {
-            strategy: e.method ?? 'upstream',
-            contentHtml: html,
-            textChars: textLengthOf(html),
-            figureCount: figureCountOf(html),
-          }
-        : null,
-      title: e.title ?? null,
-      lang: e.lang ?? null,
-      byline: e.byline ?? null,
-      declaredWordCount: e.declaredWordCount ?? null,
-      isAccessibleForFree: e.isAccessibleForFree ?? null,
-    };
-  } catch {
-    return empty;
+export function upstreamCandidate(up: UpstreamExtraction | null): UpstreamCandidateResult {
+  if (!up) {
+    return { candidate: null, title: null, lang: null, byline: null, declaredWordCount: null, isAccessibleForFree: null };
   }
+  const html = up.contentHtml ?? '';
+  return {
+    candidate: html
+      ? {
+          strategy: up.method ?? 'upstream',
+          contentHtml: html,
+          textChars: textLengthOf(html),
+          figureCount: figureCountOf(html),
+        }
+      : null,
+    title: up.title,
+    lang: up.lang,
+    byline: up.byline,
+    declaredWordCount: up.declaredWordCount,
+    isAccessibleForFree: up.isAccessibleForFree,
+  };
 }
 
 /**
@@ -167,8 +173,12 @@ export function selectCandidate(candidates: Candidate[]): {
   return { winner: bestFigures, reason: 'figures_at_equal_text' };
 }
 
-export async function extract(rawHtml: string, url: string): Promise<ExtractOutcome | null> {
-  const up = await upstreamCandidate(rawHtml, url);
+export async function extract(
+  rawHtml: string,
+  url: string,
+  upstream?: UpstreamExtraction | null,
+): Promise<ExtractOutcome | null> {
+  const up = upstreamCandidate(upstream ?? null);
   const rd = readabilityCandidate(rawHtml);
   const candidates = [up.candidate, rd].filter((c): c is Candidate => c !== null);
 

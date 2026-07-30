@@ -185,3 +185,69 @@ export function profileDir(root: string, slot = 0): string {
 export function loginProfileDir(root: string): string {
   return join(root, 'profiles', 'login');
 }
+
+/**
+ * A browser context reused across several URLs inside ONE invocation.
+ *
+ * by design: this is deliberately NOT a cross-invocation daemon. A daemon would need
+ * an IPC transport on two platforms, a wire protocol, lifecycle and crash recovery,
+ * version skew handling, and — because it would hold live authenticated sessions —
+ * a properly ACL'd named pipe, or it becomes a local credential-disclosure surface
+ * that the security section does not cover. Batching URLs into one invocation
+ * captures the actual win (amortising an 8.5s cold start) with no IPC surface at all,
+ * and matches how an agent already works: fetch the several results of one search.
+ */
+export class BrowserSession {
+  private ctx: BrowserContext | null = null;
+  private launching: Promise<BrowserContext> | null = null;
+
+  constructor(private readonly opts: Omit<BrowserFetchOptions, 'waitUntil'>) {}
+
+  private async context(): Promise<BrowserContext> {
+    if (this.ctx) return this.ctx;
+    // Single-flight: two concurrent fetches must not race two launches onto one
+    // profile directory, which holds an exclusive lock.
+    this.launching ??= launch(this.opts).then((c) => {
+      this.ctx = c;
+      return c;
+    });
+    return this.launching;
+  }
+
+  async fetch(url: string, waitUntil: BrowserFetchOptions['waitUntil'] = 'networkidle'): Promise<BrowserFetchResult> {
+    const unavailable = await browserAvailability();
+    if (unavailable) {
+      return { ok: false, status: null, finalUrl: url, html: '', error: unavailable.reason, observedUserAgent: null };
+    }
+    let page: Awaited<ReturnType<BrowserContext['newPage']>> | null = null;
+    try {
+      const ctx = await this.context();
+      page = await ctx.newPage();
+      const res = await page.goto(url, { timeout: this.opts.timeoutMs, waitUntil });
+      await page.waitForTimeout(Math.min(2500, Math.max(500, Math.floor(this.opts.timeoutMs / 8))));
+      const html = await page.content();
+      const ua = await page.evaluate(() => navigator.userAgent).catch(() => null);
+      return { ok: true, status: res?.status() ?? null, finalUrl: page.url(), html, error: null, observedUserAgent: ua };
+    } catch (e) {
+      const msg = String(e);
+      return {
+        ok: false,
+        status: null,
+        finalUrl: url,
+        html: '',
+        error: msg.includes('Timeout') ? 'timeout' : msg.slice(0, 200),
+        observedUserAgent: null,
+      };
+    } finally {
+      // Pages are cheap and per-URL; the context is what we keep.
+      await page?.close().catch(() => {});
+    }
+  }
+
+  async close(): Promise<void> {
+    const c = this.ctx;
+    this.ctx = null;
+    this.launching = null;
+    await c?.close().catch(() => {});
+  }
+}
