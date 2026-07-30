@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-07-30T07:52:23Z",
+  "total_scopes": 4,
+  "scopes": {
+    "browser-automation": {
+      "page_count": 3,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome",
+        "pit-2026-07-chrome-cdp-cookie-lockout",
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "extraction": {
+      "page_count": 3,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export",
+        "pit-2026-07-agent-fetch-target-select",
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "robots-compliance": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    "search-channel": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    }
+  }
+}

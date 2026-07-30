@@ -1,0 +1,293 @@
+{
+  "pages": {
+    "conv-2026-07-patchright-real-chrome": {
+      "type": "conventions",
+      "path": "wiki/conventions/conv-2026-07-patchright-real-chrome.md",
+      "title": "瀏覽器階段 MUST 用 real Chrome + persistent context + headed",
+      "domain": "browser",
+      "scope": "browser-automation",
+      "confidence": 0.92,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "Patchright 反偵測要求 real Chrome + persistent context + headed + viewport:null",
+      "tags": [
+        "patchright",
+        "chrome",
+        "undetectability",
+        "persistent-context",
+        "headed"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "conv-2026-07-robots-unreachable-disallow": {
+      "type": "conventions",
+      "path": "wiki/conventions/conv-2026-07-robots-unreachable-disallow.md",
+      "title": "RFC 9309：robots.txt 5xx/逾時視為完全禁止",
+      "domain": "robots",
+      "scope": "robots-compliance",
+      "confidence": 0.95,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "RFC 9309：robots.txt 5xx/逾時視為完全禁止，4xx 才是無限制",
+      "tags": [
+        "robots",
+        "rfc9309",
+        "compliance",
+        "crawler"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-07-agent-fetch-media-export": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-agent-fetch-media-export.md",
+      "title": "agent-fetch 的 extractMedia 只能從 dist/extract 匯入，套件根不 re-export",
+      "domain": "extraction",
+      "scope": "extraction",
+      "confidence": 0.9,
+      "severity": "LOW",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "extractMedia 只能從 dist/extract 匯入，套件根不 re-export；改讀 FetchResult.media",
+      "tags": [
+        "agent-fetch",
+        "exports",
+        "media",
+        "deep-import"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-07-agent-fetch-target-select": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-agent-fetch-target-select.md",
+      "title": "agent-fetch 的 targetSelector 不會強制走選擇器策略",
+      "domain": "extraction",
+      "scope": "extraction",
+      "scope_secondary": "cli",
+      "confidence": 0.88,
+      "severity": "MEDIUM",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "targetSelector 不強制選擇器策略，仍與其他策略比字數；需檢查回傳 method",
+      "tags": [
+        "agent-fetch",
+        "targetSelector",
+        "cli",
+        "strategy-selection"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-07-chrome-cdp-cookie-lockout": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-chrome-cdp-cookie-lockout.md",
+      "title": "Windows 上 Chrome 已同時堵死附掛既有 profile 與離線讀 cookie 兩條路",
+      "domain": "browser",
+      "scope": "browser-automation",
+      "confidence": 0.92,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "Chrome 127+/136+ 同時擋掉附掛 profile 與離線讀 cookie；改用 af 自建 profile",
+      "tags": [
+        "chrome",
+        "cdp",
+        "cookies",
+        "windows",
+        "app-bound-encryption",
+        "profile"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-07-extractor-figure-loss": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-extractor-figure-loss.md",
+      "title": "多策略抽取器按文字量選贏家，圖片零成本被靜默丟棄",
+      "domain": "extraction",
+      "scope": "extraction",
+      "confidence": 0.93,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "text-density 選 winner 只比字數，圖片零成本被丟棄；需同時評 figure 存活",
+      "tags": [
+        "extraction",
+        "agent-fetch",
+        "readability",
+        "figures",
+        "text-density",
+        "image-aware"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-07-searxng-dual-403": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-searxng-dual-403.md",
+      "title": "自架 SearXNG 的 403 有兩種互不相關的成因",
+      "domain": "search",
+      "scope": "search-channel",
+      "confidence": 0.9,
+      "severity": "MEDIUM",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "SearXNG 403 有兩種成因（formats 未開/UA 被擋）；空結果需看 unresponsive_engines",
+      "tags": [
+        "searxng",
+        "search",
+        "403",
+        "botdetection",
+        "unresponsive-engines"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-07-turnstile-ip-reputation": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-07-turnstile-ip-reputation.md",
+      "title": "Turnstile 通過率主要由出口 IP 信譽決定，不是瀏覽器指紋",
+      "domain": "browser",
+      "scope": "browser-automation",
+      "confidence": 0.78,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "Turnstile 通過率取決於出口 IP 信譽而非指紋；spike 須跨 ≥2 ASN 比較",
+      "tags": [
+        "turnstile",
+        "camoufox",
+        "cloudflare",
+        "exit-ip",
+        "captcha"
+      ],
+      "last_updated": "2026-07-30T00:00:00Z"
+    }
+  },
+  "tags_index": {
+    "403": [
+      "pit-2026-07-searxng-dual-403"
+    ],
+    "agent-fetch": [
+      "pit-2026-07-agent-fetch-media-export",
+      "pit-2026-07-agent-fetch-target-select",
+      "pit-2026-07-extractor-figure-loss"
+    ],
+    "app-bound-encryption": [
+      "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "botdetection": [
+      "pit-2026-07-searxng-dual-403"
+    ],
+    "camoufox": [
+      "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "captcha": [
+      "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "cdp": [
+      "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "chrome": [
+      "conv-2026-07-patchright-real-chrome",
+      "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "cli": [
+      "pit-2026-07-agent-fetch-target-select"
+    ],
+    "cloudflare": [
+      "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "compliance": [
+      "conv-2026-07-robots-unreachable-disallow"
+    ],
+    "cookies": [
+      "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "crawler": [
+      "conv-2026-07-robots-unreachable-disallow"
+    ],
+    "deep-import": [
+      "pit-2026-07-agent-fetch-media-export"
+    ],
+    "exit-ip": [
+      "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "exports": [
+      "pit-2026-07-agent-fetch-media-export"
+    ],
+    "extraction": [
+      "pit-2026-07-extractor-figure-loss"
+    ],
+    "figures": [
+      "pit-2026-07-extractor-figure-loss"
+    ],
+    "headed": [
+      "conv-2026-07-patchright-real-chrome"
+    ],
+    "image-aware": [
+      "pit-2026-07-extractor-figure-loss"
+    ],
+    "media": [
+      "pit-2026-07-agent-fetch-media-export"
+    ],
+    "patchright": [
+      "conv-2026-07-patchright-real-chrome"
+    ],
+    "persistent-context": [
+      "conv-2026-07-patchright-real-chrome"
+    ],
+    "profile": [
+      "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "readability": [
+      "pit-2026-07-extractor-figure-loss"
+    ],
+    "rfc9309": [
+      "conv-2026-07-robots-unreachable-disallow"
+    ],
+    "robots": [
+      "conv-2026-07-robots-unreachable-disallow"
+    ],
+    "search": [
+      "pit-2026-07-searxng-dual-403"
+    ],
+    "searxng": [
+      "pit-2026-07-searxng-dual-403"
+    ],
+    "strategy-selection": [
+      "pit-2026-07-agent-fetch-target-select"
+    ],
+    "targetSelector": [
+      "pit-2026-07-agent-fetch-target-select"
+    ],
+    "text-density": [
+      "pit-2026-07-extractor-figure-loss"
+    ],
+    "turnstile": [
+      "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "undetectability": [
+      "conv-2026-07-patchright-real-chrome"
+    ],
+    "unresponsive-engines": [
+      "pit-2026-07-searxng-dual-403"
+    ],
+    "windows": [
+      "pit-2026-07-chrome-cdp-cookie-lockout"
+    ]
+  },
+  "stats": {
+    "total_pages": 8,
+    "by_type": {
+      "conventions": 2,
+      "pitfalls": 6
+    },
+    "by_confidence_tier": {
+      "0.9+": 6,
+      "0.8-0.9": 1,
+      "0.7-0.8": 1,
+      "0.6-0.7": 0,
+      "<0.6": 0
+    },
+    "by_status": {
+      "active": 8
+    }
+  },
+  "last_updated": "2026-07-30T07:52:23Z"
+}

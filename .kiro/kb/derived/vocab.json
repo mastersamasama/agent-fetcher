@@ -1,0 +1,913 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-07-30T07:52:23Z",
+  "total_terms": 112,
+  "corpus_size_N": 8,
+  "entries": [
+    {
+      "term": "agent",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export",
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "agent-fetch",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export",
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "chrome",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome",
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "context",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "cookie",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "dist",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "export",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "extract",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "extractmedia",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "fetch",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export",
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "headed",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "ip",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "must",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "persistent",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "profile",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "re-export",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "real",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "rfc",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "robots",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "robots.txt",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "searxng",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "targetselector",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "turnstile",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "txt",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "windows",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "xx",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "上",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "不是",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "不會",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "不相",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "丟棄",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "主要",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "互不",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "件根",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "信譽",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "全禁",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "兩條",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "兩種",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "出口",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "制走",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "匯入",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "取器",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "只能",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "同時",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "器指",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "器按",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "器策",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "器階",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "圖片",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "堵死",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "多策",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "套件",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "字量",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "完全",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "已同",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "強制",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "成因",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "成本",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "抽取",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "指紋",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "按文",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "掛既",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "擇器",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "文字",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "既有",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "是瀏",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "時堵",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "時視",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "會強",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "有兩",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "本被",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "根不",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "條路",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "死附",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "決定",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "瀏覽",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome",
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "為完",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "片零",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "率主",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "用",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "由出",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "略抽",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "的",
+      "type": "keyword",
+      "doc_freq": 3,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export",
+        "pit-2026-07-agent-fetch-target-select",
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "的成",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "相關",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "禁止",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "種互",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "策略",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select",
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "線讀",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "能從",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "自架",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "與離",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "被靜",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "要由",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "視為",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "覽器",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome",
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "譽決",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "贏家",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "走選",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "通過",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "逾時",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    {
+      "term": "過率",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "選擇",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "選贏",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "量選",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "關的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "附掛",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "階段",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "離線",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "零成",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "靜默",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "默丟",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    }
+  ]
+}

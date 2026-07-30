@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "generated_at": "2026-07-30T07:52:23Z",
+  "node_count": 8,
+  "edge_count": 5,
+  "nodes": [
+    "conv-2026-07-patchright-real-chrome",
+    "conv-2026-07-robots-unreachable-disallow",
+    "pit-2026-07-agent-fetch-media-export",
+    "pit-2026-07-agent-fetch-target-select",
+    "pit-2026-07-chrome-cdp-cookie-lockout",
+    "pit-2026-07-extractor-figure-loss",
+    "pit-2026-07-searxng-dual-403",
+    "pit-2026-07-turnstile-ip-reputation"
+  ],
+  "edges": [
+    {
+      "from": "conv-2026-07-patchright-real-chrome",
+      "to": "pit-2026-07-chrome-cdp-cookie-lockout",
+      "kind": "related"
+    },
+    {
+      "from": "pit-2026-07-agent-fetch-media-export",
+      "to": "pit-2026-07-agent-fetch-target-select",
+      "kind": "related"
+    },
+    {
+      "from": "pit-2026-07-agent-fetch-target-select",
+      "to": "pit-2026-07-agent-fetch-media-export",
+      "kind": "related"
+    },
+    {
+      "from": "pit-2026-07-chrome-cdp-cookie-lockout",
+      "to": "conv-2026-07-patchright-real-chrome",
+      "kind": "related"
+    },
+    {
+      "from": "pit-2026-07-turnstile-ip-reputation",
+      "to": "conv-2026-07-patchright-real-chrome",
+      "kind": "related"
+    }
+  ]
+}

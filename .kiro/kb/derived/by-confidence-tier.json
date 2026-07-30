@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "generated_at": "2026-07-30T07:52:23Z",
+  "tiers": {
+    "0.7-0.8": [
+      "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "0.8-0.9": [
+      "pit-2026-07-agent-fetch-target-select"
+    ],
+    "0.9+": [
+      "conv-2026-07-patchright-real-chrome",
+      "conv-2026-07-robots-unreachable-disallow",
+      "pit-2026-07-agent-fetch-media-export",
+      "pit-2026-07-chrome-cdp-cookie-lockout",
+      "pit-2026-07-extractor-figure-loss",
+      "pit-2026-07-searxng-dual-403"
+    ]
+  }
+}

@@ -1,0 +1,73 @@
+kb_schema_version: 1
+
+kb:
+  lang: zh-tw   # 敘述語言；識別字/路徑/錯誤訊息保持英文原文（kb-page-format.md 語言規範）
+
+project:
+  name: agent-fetcher
+  bin: af
+  summary: >
+    AI-first data acquisition orchestrator. TypeScript/Node 20+. Wraps
+    @teng-lin/agent-fetch for transport+extraction, @mozilla/readability +
+    turndown for the image-aware extraction path, patchright + real Chrome
+    for the browser stage, self-hosted SearXNG for search.
+  design_doc: docs/DESIGN.md
+  design_doc_status: >
+    marked not-implementable; two challenge-loop rounds diverged
+  implemented_capabilities:
+    - image-aware extraction
+    - asset staking/download
+    - robots (RFC 9309)
+    - cross-process rate limiter
+    - session-scoped cache
+    - response classification
+    - adaptors + search + deterministic merge
+    - browser stage
+    - DPAPI session vault
+
+# 受控 scope 詞表（frontmatter.scope 必須落在此列表；kb-page-format.md 必填欄）
+scopes:
+  - extraction          # @teng-lin/agent-fetch 包裝與圖片感知抽取路徑（src/transform）
+  - browser-automation  # patchright + real Chrome 瀏覽器階段（src/acquire/browser.ts, src/cli/login.ts）
+  - robots-compliance   # RFC 9309 robots.txt 判定（src/acquire/robots.ts）
+  - search-channel      # 自架 SearXNG 檢索通道（src/retrieve）
+  - cli                 # af CLI 介面與 doctor 診斷
+  - infra               # 速率限制、快取、session vault 等跨模組基礎設施
+
+# domain 詞表（derived/vocab.json 的 domain-vocabulary 來源；lint 6 domain_consistency 依此檢查）
+domains:
+  - extraction
+  - browser
+  - robots
+  - search
+  - infra
+  - cli
+
+selectivity:
+  per_type_per_domain_soft_cap:
+    pattern: 50
+    decision: 100
+    pitfall: 30
+    convention: 40
+    mindset: 15
+    finding: 80
+    entity: 200
+
+auto_prune:
+  enabled: true
+  triggers:
+    - on_init_existing_kb
+    - on_jit_inject_count_50
+    - on_kb_status
+
+confidence_decay:
+  lambda: 0.005   # 半衰期約 140 天
+
+seed:
+  strategy: empty
+  reason: >
+    此專案沒有 .kiro/steering/ 也沒有 .kiro/specs/；設計文件位於
+    docs/DESIGN.md（已標記為 not-implementable，經兩輪 challenge-loop 仍分歧）。
+    首批知識改為由實作階段（spike/ 驗證腳本 + 原始碼）直接 op=add 寫入，
+    每則皆已通過 Gate 0 code-derivability 三問。
+  seeded_at: null

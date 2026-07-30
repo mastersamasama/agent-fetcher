@@ -1,0 +1,121 @@
+{
+  "page_type": "pitfalls",
+  "count": 6,
+  "last_updated": "2026-07-30T07:52:23Z",
+  "pages": [
+    {
+      "id": "pit-2026-07-agent-fetch-media-export",
+      "title": "agent-fetch 的 extractMedia 只能從 dist/extract 匯入，套件根不 re-export",
+      "slug": "",
+      "tags": [
+        "agent-fetch",
+        "exports",
+        "media",
+        "deep-import"
+      ],
+      "domain": "extraction",
+      "scope": "extraction",
+      "confidence": 0.9,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "extractMedia 只能從 dist/extract 匯入，套件根不 re-export；改讀 FetchResult.media",
+      "created_at": "2026-07-30T00:00:00Z"
+    },
+    {
+      "id": "pit-2026-07-agent-fetch-target-select",
+      "title": "agent-fetch 的 targetSelector 不會強制走選擇器策略",
+      "slug": "",
+      "tags": [
+        "agent-fetch",
+        "targetSelector",
+        "cli",
+        "strategy-selection"
+      ],
+      "domain": "extraction",
+      "scope": "extraction",
+      "confidence": 0.88,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "targetSelector 不強制選擇器策略，仍與其他策略比字數；需檢查回傳 method",
+      "created_at": "2026-07-30T00:00:00Z"
+    },
+    {
+      "id": "pit-2026-07-chrome-cdp-cookie-lockout",
+      "title": "Windows 上 Chrome 已同時堵死附掛既有 profile 與離線讀 cookie 兩條路",
+      "slug": "",
+      "tags": [
+        "chrome",
+        "cdp",
+        "cookies",
+        "windows",
+        "app-bound-encryption",
+        "profile"
+      ],
+      "domain": "browser",
+      "scope": "browser-automation",
+      "confidence": 0.92,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "Chrome 127+/136+ 同時擋掉附掛 profile 與離線讀 cookie；改用 af 自建 profile",
+      "created_at": "2026-07-30T00:00:00Z"
+    },
+    {
+      "id": "pit-2026-07-extractor-figure-loss",
+      "title": "多策略抽取器按文字量選贏家，圖片零成本被靜默丟棄",
+      "slug": "",
+      "tags": [
+        "extraction",
+        "agent-fetch",
+        "readability",
+        "figures",
+        "text-density",
+        "image-aware"
+      ],
+      "domain": "extraction",
+      "scope": "extraction",
+      "confidence": 0.93,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "text-density 選 winner 只比字數，圖片零成本被丟棄；需同時評 figure 存活",
+      "created_at": "2026-07-30T00:00:00Z"
+    },
+    {
+      "id": "pit-2026-07-searxng-dual-403",
+      "title": "自架 SearXNG 的 403 有兩種互不相關的成因",
+      "slug": "",
+      "tags": [
+        "searxng",
+        "search",
+        "403",
+        "botdetection",
+        "unresponsive-engines"
+      ],
+      "domain": "search",
+      "scope": "search-channel",
+      "confidence": 0.9,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "SearXNG 403 有兩種成因（formats 未開/UA 被擋）；空結果需看 unresponsive_engines",
+      "created_at": "2026-07-30T00:00:00Z"
+    },
+    {
+      "id": "pit-2026-07-turnstile-ip-reputation",
+      "title": "Turnstile 通過率主要由出口 IP 信譽決定，不是瀏覽器指紋",
+      "slug": "",
+      "tags": [
+        "turnstile",
+        "camoufox",
+        "cloudflare",
+        "exit-ip",
+        "captcha"
+      ],
+      "domain": "browser",
+      "scope": "browser-automation",
+      "confidence": 0.78,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "Turnstile 通過率取決於出口 IP 信譽而非指紋；spike 須跨 ≥2 ASN 比較",
+      "created_at": "2026-07-30T00:00:00Z"
+    }
+  ]
+}

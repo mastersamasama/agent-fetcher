@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-07-30T07:52:23Z",
+  "total_tags": 36,
+  "tags": {
+    "403": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    "agent-fetch": {
+      "page_count": 3,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export",
+        "pit-2026-07-agent-fetch-target-select",
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "app-bound-encryption": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "botdetection": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    "camoufox": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "captcha": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "cdp": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "chrome": {
+      "page_count": 2,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome",
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "cli": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    "cloudflare": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "compliance": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    "cookies": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "crawler": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    "deep-import": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    "exit-ip": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "exports": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    "extraction": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "figures": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "headed": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    "image-aware": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "media": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    "patchright": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    "persistent-context": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    "profile": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "readability": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "rfc9309": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    "robots": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    "search": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    "searxng": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    "strategy-selection": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    "targetSelector": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    "text-density": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "turnstile": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "undetectability": {
+      "page_count": 1,
+      "page_ids": [
+        "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    "unresponsive-engines": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    "windows": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    }
+  }
+}
