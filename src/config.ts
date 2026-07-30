@@ -31,6 +31,25 @@ export interface AfConfig {
   };
   /** Empty url means af search has no backend; af get is unaffected. */
   searxng: { url: string };
+  search: {
+    /**
+     * Which backend answers a general query.
+     *
+     * by design: the default `auto` needs NO external service — it picks a keyless
+     * engine (Brave for `site:`-scoped queries, DuckDuckGo otherwise) and only prefers
+     * SearXNG when one is actually configured. The original design made SearXNG a hard
+     * requirement while simultaneously claiming `site:` fallback worked without it,
+     * which was false: `site:` is an operator and still needs an engine to run it.
+     *
+     * `delegate` returns the query for the CALLER to run with its own search tool —
+     * zero dependency and no third-party terms to weigh. Agents usually have one already.
+     *
+     * `browser:google` / `browser:bing` drive a real browser. Opt-in only: measured 8.5s
+     * cold start, a visible window every time, and both engines prohibit automated
+     * access in their terms — a call only a human is positioned to make.
+     */
+    backend: 'auto' | 'searxng' | 'brave' | 'ddg' | 'delegate' | string;
+  };
   defaults: {
     previewChars: number;
     deadlineMs: number;
@@ -71,6 +90,7 @@ export function defaultConfig(): AfConfig {
         }),
     },
     searxng: { url: process.env['AF_SEARXNG_URL'] ?? '' },
+    search: { backend: process.env['AF_SEARCH_BACKEND'] ?? 'auto' },
     defaults: {
       // by design: chars, not tokens. A token bound cannot be honoured without
       // naming a tokenizer, and estimates diverge most on exactly the CJK corpus
@@ -110,6 +130,7 @@ export async function loadConfig(): Promise<AfConfig> {
       assetsDir: parsed.assetsDir ?? join(parsed.cacheDir ?? cfg.cacheDir, 'assets'),
       proxy: { ...cfg.proxy, ...(parsed.proxy ?? {}), pool: parsed.proxy?.pool ?? cfg.proxy.pool },
       searxng: { ...cfg.searxng, ...(parsed.searxng ?? {}) },
+      search: { ...cfg.search, ...(parsed.search ?? {}) },
       defaults: { ...cfg.defaults, ...(parsed.defaults ?? {}) },
     };
   } catch {

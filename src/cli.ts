@@ -48,7 +48,13 @@ af search options:
   --hybrid               run every channel in parallel instead of short-circuiting
   --limit <n>            max merged results (default 10)
   --json                 structured output
-  Note: af search needs a self-hosted SearXNG (AF_SEARXNG_URL). af get does not.
+  --engine <id>          auto (default) | brave | ddg | searxng | delegate
+                         | browser:google | browser:bing
+  Note: the default needs NO external service — a keyless engine answers (Brave for
+        site:-scoped queries, DuckDuckGo otherwise). SearXNG is used only when
+        configured. delegate returns the query for your own search tool. browser:*
+        drives a real browser: slow, opens a visible window, and both Google and Bing
+        prohibit automated access — opt in deliberately or not at all.
 
 Exit codes: 0 ok · 2 usage · 3 config · 10 not-found · 11 blocked · 12 auth-required
   13 rate-limited · 14 extraction-empty · 15 dependency-down · 16 robots
@@ -93,7 +99,8 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'search') {
-    const positional = rest.filter((a, i) => !a.startsWith('--') && rest[i - 1] !== '--source' && rest[i - 1] !== '--limit');
+    const valueFlags = new Set(['--source', '--limit', '--engine']);
+    const positional = rest.filter((a, i) => !a.startsWith('--') && !valueFlags.has(rest[i - 1] ?? ''));
     const query = positional.join(' ').trim();
     if (!query) return fail('search requires a <query>');
     const flags: SearchFlags = { sources: [], hybrid: false, limit: 10, json: false };
@@ -117,6 +124,12 @@ async function main(argv: string[]): Promise<number> {
           const n = v ? Number.parseInt(v, 10) : NaN;
           if (!Number.isFinite(n) || n <= 0) return fail('--limit needs a positive integer');
           flags.limit = n;
+          break;
+        }
+        case '--engine': {
+          const v = rest[++i];
+          if (!v) return fail('--engine needs an id');
+          flags.engine = v;
           break;
         }
         default:

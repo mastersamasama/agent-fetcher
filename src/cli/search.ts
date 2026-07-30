@@ -12,6 +12,16 @@ import { transportFetch } from '../transport/client.js';
 import { mergeResults, type ChannelReport, type RawResult } from '../retrieve/merge.js';
 import { AdaptorRegistry, channelName, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
 import { searxngSearch, nativeSearch, probeSearxng, emptyReport } from '../retrieve/channels.js';
+import {
+  braveSearch,
+  ddgSearch,
+  browserEngineSearch,
+  pickKeylessEngine,
+  BRAVE_URL,
+  DDG_URL,
+  type EngineOutput,
+} from '../retrieve/engines.js';
+import { BrowserSession, profileDir } from '../acquire/browser.js';
 import { EXIT, afError } from '../contract/errors.js';
 import { newNonce, sanitisePageString, CONTRACT_VERSION } from '../contract/output.js';
 import { loadConfig } from '../config.js';
@@ -22,6 +32,66 @@ export interface SearchFlags {
   limit: number;
   json: boolean;
   minResults?: number | undefined;
+  /** Overrides config.search.backend for this call. */
+  engine?: string | undefined;
+}
+
+/** Shared HTML fetcher for the keyless engines. */
+const htmlFetcher = async (url: string): Promise<{ status: number; html: string } | null> => {
+  try {
+    const res = await transportFetch({ url, timeout: 20000, includeRawHtml: true });
+    return { status: res.statusCode ?? (res.success ? 200 : 0), html: res.rawHtml ?? '' };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Run a general (non-native) query on whichever backend is selected.
+ *
+ * by design: `auto` needs no external service. SearXNG wins when configured because a
+ * self-hosted instance has no third-party terms to weigh and reaches far more indexes;
+ * otherwise a keyless engine answers, chosen by query shape — Brave for `site:` because
+ * DuckDuckGo was measured to return an empty 202 for that shape.
+ */
+async function generalSearch(
+  query: string,
+  limit: number,
+  backend: string,
+  searxngUrl: string | null,
+  cacheDir: string,
+): Promise<EngineOutput> {
+  const resolved =
+    backend !== 'auto' ? backend : searxngUrl ? 'searxng' : pickKeylessEngine(query);
+
+  if (resolved === 'searxng') {
+    if (!searxngUrl) return { results: [], status: 'failed', error: 'searxng_not_configured', engine: 'searxng' };
+    const r = await searxngSearch({ baseUrl: searxngUrl, query, limit, timeoutMs: 15000 });
+    return { results: r.results, status: r.status, error: r.error, engine: 'searxng' };
+  }
+  if (resolved === 'brave') return braveSearch(query, limit, htmlFetcher);
+  if (resolved === 'ddg') return ddgSearch(query, limit, htmlFetcher);
+
+  if (resolved.startsWith('browser:')) {
+    const engine = resolved.slice('browser:'.length);
+    const session = new BrowserSession({ userDataDir: profileDir(cacheDir, 1), timeoutMs: 45000 });
+    try {
+      return await browserEngineSearch(engine, query, limit, {
+        fetchRendered: async (url) => {
+          // by design: domcontentloaded, not networkidle. Measured: a search engine
+          // holds long-lived connections open, so networkidle never fires and the
+          // fetch burns the whole deadline — 135s and zero results on Google before
+          // this was changed. The results are in the DOM long before the network
+          // settles, and it never settles.
+          const b = await session.fetch(url, 'domcontentloaded');
+          return { ok: b.ok, html: b.html, error: b.error, finalUrl: b.finalUrl };
+        },
+      });
+    } finally {
+      await session.close();
+    }
+  }
+  return { results: [], status: 'failed', error: `unknown_backend:${resolved}`, engine: resolved };
 }
 
 /** Below this many deduped results a channel has not "produced results". */
@@ -34,6 +104,8 @@ async function runChannel(
   query: string,
   limit: number,
   searxngUrl: string | null,
+  backend: string,
+  cacheDir: string,
 ): Promise<ChannelReport> {
   const name = channelName(adaptor.id, ch, index);
   const t0 = Date.now();
@@ -55,26 +127,32 @@ async function runChannel(
     return { name, kind: ch.kind, status: r.status, declarationIndex: index, tookMs: Date.now() - t0, error: r.error, results: r.results };
   }
 
-  if (!searxngUrl) {
-    return emptyReport(name, ch.kind, index, 'failed', 'searxng_not_configured');
+  // A `searxng` channel names a specific SearXNG engine, so it genuinely requires one.
+  if (ch.kind === 'searxng') {
+    if (!searxngUrl) return emptyReport(name, ch.kind, index, 'failed', 'searxng_not_configured');
+    const r = await searxngSearch({ baseUrl: searxngUrl, query, engines: [ch.engine], limit, timeoutMs: 15000 });
+    return {
+      name,
+      kind: ch.kind,
+      status: r.status,
+      declarationIndex: index,
+      tookMs: Date.now() - t0,
+      error: r.error,
+      ...(r.unresponsive.length ? { unresponsiveEngines: r.unresponsive } : {}),
+      results: r.results,
+    };
   }
 
-  const q = ch.kind === 'site_fallback' ? `${query} ${ch.operator ?? `site:${adaptor.hosts[0] ?? ''}`}`.trim() : query;
-  const r = await searxngSearch({
-    baseUrl: searxngUrl,
-    query: q,
-    ...(ch.kind === 'searxng' ? { engines: [ch.engine] } : {}),
-    limit,
-    timeoutMs: 15000,
-  });
+  // site_fallback: an operator plus whichever general backend is available.
+  const q = `${query} ${ch.operator ?? `site:${adaptor.hosts[0] ?? ''}`}`.trim();
+  const r = await generalSearch(q, limit, backend, searxngUrl, cacheDir);
   return {
-    name,
+    name: `${name}[${r.engine}]`,
     kind: ch.kind,
     status: r.status,
     declarationIndex: index,
     tookMs: Date.now() - t0,
     error: r.error,
-    ...(r.unresponsive.length ? { unresponsiveEngines: r.unresponsive } : {}),
     results: r.results,
   };
 }
@@ -92,6 +170,37 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
   const registry = new AdaptorRegistry();
   const minResults = flags.minResults ?? DEFAULT_MIN_RESULTS;
   const searxngUrl = cfg.searxng.url || null;
+  const backend = flags.engine ?? cfg.search.backend;
+
+  // ---- delegate: hand the query back for the caller's own search tool ----
+  //
+  // by design: zero dependency and zero third-party terms to weigh. The caller of this
+  // tool is normally an agent that already has a search capability, so the cheapest
+  // correct answer is often to give it the exact query rather than fetch on its behalf.
+  if (backend === 'delegate') {
+    const queries = flags.sources.length === 0
+      ? [{ source: '@general', query }]
+      : flags.sources.map((label) => {
+          const a = registry.byLabel(label);
+          const host = a?.hosts[0] ?? label.replace(/^@/, '');
+          return { source: label, query: `${query} site:${host}` };
+        });
+    process.stdout.write(
+      JSON.stringify(
+        {
+          ok: true,
+          contract_version: CONTRACT_VERSION,
+          mode: 'delegate',
+          queries,
+          urls: { brave: BRAVE_URL(queries[0]!.query), ddg: DDG_URL(queries[0]!.query) },
+          note: 'No search was performed. Run these queries with your own search tool, then pass the URLs you choose to `af get`.',
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.OK;
+  }
 
   // Build the channel list. Declaration order is the merge's tie-breaker, so it is
   // fixed here and never re-derived from completion order.
@@ -134,13 +243,13 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
   if (flags.hybrid || planned.length === 1) {
     // Parallel: hybrid explicitly overrides the short-circuit chain.
     const settled = await Promise.all(
-      planned.map(({ adaptor, ch }, i) => runChannel(adaptor, ch, i, query, flags.limit, searxngUrl)),
+      planned.map(({ adaptor, ch }, i) => runChannel(adaptor, ch, i, query, flags.limit, searxngUrl, backend, cfg.cacheDir)),
     );
     reports.push(...settled);
   } else {
     // Sequential with short-circuit: stop once a channel produced enough.
     for (const [i, { adaptor, ch }] of planned.entries()) {
-      const rep = await runChannel(adaptor, ch, i, query, flags.limit, searxngUrl);
+      const rep = await runChannel(adaptor, ch, i, query, flags.limit, searxngUrl, backend, cfg.cacheDir);
       reports.push(rep);
       if (rep.status === 'ok' && rep.results.length >= minResults) break;
     }
