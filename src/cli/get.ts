@@ -18,6 +18,8 @@ import { join } from 'node:path';
 import { transportFetch } from '../transport/client.js';
 import { downloadAssets } from '../transform/download.js';
 import { countsOf, docId, type AssetManifest } from '../transform/assets.js';
+import { rankForCrawl } from '../transform/links.js';
+import { detectStructured, renderStructured } from '../transform/structured.js';
 import { declaredCharset, suspectsLegacyMisdecode, mojibakeRatio } from '../transform/charset.js';
 import { acquire } from '../acquire/orchestrate.js';
 import { ExitPool } from '../acquire/persona.js';
@@ -49,6 +51,8 @@ export interface GetFlags {
   cache: 'use' | 'refresh' | 'off';
   maxAgeSeconds?: number | undefined;
   ignoreRobots: boolean;
+  /** How many ranked links to emit. 0 omits the list but keeps the total. */
+  linkLimit: number;
   sessionId?: string | undefined;
   /** Ceiling on the transport axis. `http` pins the cheap stage. */
   stage: 'auto' | 'http' | 'browser' | 'stealth';
@@ -188,7 +192,10 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     group: null,
   };
   try {
-    robotsVerdict = await robots.check(url, { ignore: flags.ignoreRobots });
+    // The flag wins over the configured default; the default exists so an operator who
+    // has already made the call once does not restate it per invocation.
+    const ignoreRobots = flags.ignoreRobots || cfg.robots.policy === 'ignore';
+    robotsVerdict = await robots.check(url, { ignore: ignoreRobots });
   } catch {
     /* leave as not_checked */
   }
@@ -359,6 +366,33 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       exit_pool: exitPool.snapshot(),
     };
 
+    // A structured body IS the content. Synthesised into the normal outcome shape rather
+    // than given its own output path, so truncation, the nonce boundary, provenance and
+    // the exit code all keep working exactly as they do for an article — one output path
+    // is the reason those properties hold at all.
+    if (cls.kind === 'structured' && !outcome) {
+      const st = detectStructured(rawHtml);
+      if (st) {
+        const rendered = renderStructured(st, flags.full ? Number.MAX_SAFE_INTEGER : cfg.defaults.previewChars);
+        outcome = {
+          strategy: 'json_passthrough',
+          selection_reason: 'only_candidate' as const,
+          candidates: [],
+          markdown: rendered.markdown,
+          assets: [],
+          uncapturableFigures: 0,
+          // No <title> exists in a JSON document; inventing one from a field would be a
+          // guess presented as metadata.
+          title: null,
+          lang: null,
+          byline: null,
+          declaredWordCount: null,
+          isAccessibleForFree: null,
+          links: [],
+        };
+      }
+    }
+
     const fail = failureFor(cls, url, commonEvidence);
     if (fail || !outcome) {
       emit(
@@ -455,6 +489,28 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
         manifest_path: manifestPath,
         counts: manifest.counts,
         uncapturable_figures: outcome.uncapturableFigures,
+      },
+      /**
+       * Outbound links from the article, for planning a next fetch.
+       *
+       * by design: always present, and always the ARTICLE's links rather than the page's
+       * — see transform/links.ts. `total` is the count before the caller's ranking, so a
+       * caller can tell "this article cites nothing" from "I only looked at the top few".
+       * Link text is sanitised like any other page-derived string: it is attacker-authored
+       * and travels under page_derived, never as instruction.
+       */
+      links: {
+        total: outcome.links.length,
+        items: rankForCrawl(outcome.links)
+          .slice(0, flags.linkLimit)
+          .map((l) => ({
+            url: l.url,
+            text: sanitisePageString(l.text),
+            scope: l.scope,
+            kind: l.kind,
+            position: l.position,
+          })),
+        truncated: outcome.links.length > flags.linkLimit,
       },
       degraded: detectors.length > 0,
       degradation: detectors.length

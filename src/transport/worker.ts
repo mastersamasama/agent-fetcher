@@ -43,19 +43,45 @@ export interface WorkerResponse {
 }
 
 /**
- * Recover the response body on a non-2xx.
+ * Upstream errors that mean "a response arrived and we threw the body away".
  *
- * WHY: measured against Cloudflare's managed-challenge demo — upstream's validator
- * rejects any status outside 200-299 BEFORE reading the body, and `failResult` carries
- * only a status code, so `rawHtml` arrives EMPTY on exactly the responses whose body
- * decides what to do next. A 403 challenge interstitial and a 403 hard block are
- * indistinguishable without it, and af's whole challenge classification reads the body.
+ * by design: an explicit allow-list, not "any error". `network_error` means nothing was
+ * received at all, so a second request would be a fresh attempt rather than a salvage —
+ * a retry policy dressed up as one, and this is not the place to decide retries.
+ *
+ * `wrong_content_type` is the one that matters most in practice. Upstream requires
+ * text/html, so a JSON API returns 200 with an EMPTY body — measured against
+ * api.ossinsight.io, which is exactly the kind of endpoint an adaptor's `native` channel
+ * is supposed to call. Without this, af could not read a JSON API at all.
+ */
+const SALVAGEABLE = new Set([
+  'http_status_error',
+  'wrong_content_type',
+  'body_too_small',
+  'insufficient_content',
+  'rate_limited',
+]);
+
+/**
+ * Recover the response body upstream discarded.
+ *
+ * WHY: upstream's validator decides whether a response is acceptable BEFORE reading the
+ * body, and `failResult` carries only a status code — so `rawHtml` arrives EMPTY on
+ * exactly the responses whose body decides what to do next. Two measured cases:
+ *
+ *  - Cloudflare's managed-challenge demo answers 403. A challenge interstitial and a hard
+ *    block are indistinguishable without the body, and af's whole challenge
+ *    classification reads the body.
+ *  - api.ossinsight.io answers 200 with application/json, which fails the content-type
+ *    check. af could not read a JSON API at all, which is what an adaptor's `native`
+ *    channel exists to call.
+ *
  * There is no upstream option to keep it.
  *
- * Cost, stated plainly: this is a SECOND request, so a blocked host is hit twice. That
- * is bounded — only on a non-2xx, and only when the caller asked for the raw body — and
- * it is the cheaper branch: the alternative is escalating blind to a browser stage that
- * measured 40-120 seconds and a visible window.
+ * Cost, stated plainly: this is a SECOND request, so the host is hit twice. That is
+ * bounded — only when upstream threw a body away, and only when the caller asked for the
+ * raw body — and it is the cheaper branch: the alternative is escalating blind to a
+ * browser stage that measured 40-120 seconds and a visible window.
  *
  * by design: the preset comes from upstream's own `resolvePreset`, so the salvage
  * request carries the SAME TLS fingerprint as the request that was refused. A different
@@ -114,8 +140,7 @@ async function main(): Promise<void> {
     });
     // Salvage only when the body is both MISSING and WANTED — see salvageBody.
     let salvagedHtml: string | undefined;
-    const status = result.statusCode ?? 0;
-    if (req.includeRawHtml && !result.rawHtml && status !== 0 && (status < 200 || status >= 300)) {
+    if (req.includeRawHtml && !result.rawHtml && SALVAGEABLE.has(result.error ?? '')) {
       salvagedHtml = await salvageBody(req).catch(() => undefined);
     }
     process.stdout.write(

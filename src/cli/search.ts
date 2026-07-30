@@ -12,6 +12,7 @@ import { transportFetch } from '../transport/client.js';
 import { mergeResults, type ChannelReport, type RawResult } from '../retrieve/merge.js';
 import { AdaptorRegistry, channelName, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
 import { searxngSearch, nativeSearch, probeSearxng, emptyReport } from '../retrieve/channels.js';
+import { jsonApiSearch } from '../retrieve/jsonapi.js';
 import {
   braveSearch,
   ddgSearch,
@@ -125,6 +126,20 @@ async function runChannel(
       }
     });
     return { name, kind: ch.kind, status: r.status, declarationIndex: index, tookMs: Date.now() - t0, error: r.error, results: r.results };
+  }
+
+  if (ch.kind === 'json_api') {
+    if (ch.requiresSession) return emptyReport(name, ch.kind, index, 'degraded', 'requires_session');
+    const r = await jsonApiSearch(ch, query, limit, 15000);
+    return {
+      name,
+      kind: ch.kind,
+      status: r.status === 'empty' ? 'ok' : r.status,
+      declarationIndex: index,
+      tookMs: Date.now() - t0,
+      error: r.error,
+      results: r.results,
+    };
   }
 
   // A `searxng` channel names a specific SearXNG engine, so it genuinely requires one.

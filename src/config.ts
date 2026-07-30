@@ -29,6 +29,19 @@ export interface AfConfig {
      */
     pool: Array<{ url: string; region?: string }>;
   };
+  /**
+   * Default robots.txt policy.
+   *
+   * by design: settable, and `obey` remains the DEFAULT. Making it configurable is not the
+   * same as making it lax — an operator who has decided their use is authorised should not
+   * have to remember a flag on every call, because a policy someone re-types is a policy
+   * that gets it wrong sometimes. `ignore` is recorded in provenance on every fetch either
+   * way, so the output always says which policy produced it.
+   *
+   * The per-call `--ignore-robots` flag still exists and still wins; this only moves where
+   * the DEFAULT comes from.
+   */
+  robots: { policy: 'obey' | 'ignore' };
   /** Empty url means af search has no backend; af get is unaffected. */
   searxng: { url: string };
   search: {
@@ -89,6 +102,7 @@ export function defaultConfig(): AfConfig {
             : { url: entry };
         }),
     },
+    robots: { policy: process.env['AF_ROBOTS'] === 'ignore' ? 'ignore' : 'obey' },
     searxng: { url: process.env['AF_SEARXNG_URL'] ?? '' },
     search: { backend: process.env['AF_SEARCH_BACKEND'] ?? 'auto' },
     defaults: {
@@ -129,6 +143,7 @@ export async function loadConfig(): Promise<AfConfig> {
       cacheDir: parsed.cacheDir ?? cfg.cacheDir,
       assetsDir: parsed.assetsDir ?? join(parsed.cacheDir ?? cfg.cacheDir, 'assets'),
       proxy: { ...cfg.proxy, ...(parsed.proxy ?? {}), pool: parsed.proxy?.pool ?? cfg.proxy.pool },
+      robots: { ...cfg.robots, ...(parsed.robots ?? {}) },
       searxng: { ...cfg.searxng, ...(parsed.searxng ?? {}) },
       search: { ...cfg.search, ...(parsed.search ?? {}) },
       defaults: { ...cfg.defaults, ...(parsed.defaults ?? {}) },

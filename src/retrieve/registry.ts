@@ -16,7 +16,7 @@
  * when there are enough third-party adaptors to justify it.
  */
 
-export type ChannelKind = 'native' | 'site_fallback' | 'searxng';
+export type ChannelKind = 'native' | 'json_api' | 'site_fallback' | 'searxng';
 
 /** Attribute-aware selector: `a@href` reads the attribute, `a` reads text. */
 export type FieldSelector = string;
@@ -41,6 +41,41 @@ export interface NativeChannel {
   requiresSession?: boolean;
 }
 
+/**
+ * A JSON endpoint rather than an HTML search page.
+ *
+ * WHY THIS EXISTS as a separate kind: `native` addresses rows with CSS selectors, which
+ * cannot address a JSON document at all. Measured on api.ossinsight.io — the site is a
+ * Docusaurus shell whose analyse pages hold no numbers (3685 chars of CSS after stripping
+ * script), so scraping the page yields nothing while the API it calls yields exactly the
+ * ranked data. For any site built this way the API is not an optimisation, it is the only
+ * channel that works.
+ *
+ * by design: `urlTemplate` interpolates ROW FIELDS, because a JSON API characteristically
+ * returns identifiers rather than links — the OSSInsight collection returns
+ * `repo_name: "apache/dolphinscheduler"` and the caller has to know that becomes a GitHub
+ * URL. A `urlField` alone would have made the whole channel kind unusable here.
+ */
+export interface JsonApiChannel {
+  kind: 'json_api';
+  name?: string;
+  /** Required. `{query}` is percent-encoded, as in NativeChannel. */
+  url: string;
+  /**
+   * Required. Dotted path to the row array, e.g. `data.rows`. Numeric segments index
+   * arrays. A path that resolves to a non-array means the channel yielded nothing —
+   * reported, not thrown, because an API changing shape must not take down the chain.
+   */
+  itemsPath: string;
+  /** Required. `{field}` placeholders are replaced from the row. */
+  urlTemplate: string;
+  /** Required. `{field}` placeholders are replaced from the row. */
+  titleTemplate: string;
+  /** Optional. Omitted => a compact rendering of the row's remaining scalar fields. */
+  snippetTemplate?: string;
+  requiresSession?: boolean;
+}
+
 export interface SiteFallbackChannel {
   kind: 'site_fallback';
   name?: string;
@@ -55,7 +90,7 @@ export interface SearxngChannel {
   engine: string;
 }
 
-export type SearchChannel = NativeChannel | SiteFallbackChannel | SearxngChannel;
+export type SearchChannel = NativeChannel | JsonApiChannel | SiteFallbackChannel | SearxngChannel;
 
 export interface Adaptor {
   schemaVersion: 1;
@@ -109,6 +144,39 @@ export const BUILTIN_ADAPTORS: Adaptor[] = [
     hosts: ['tech.meituan.com'],
     search: [{ kind: 'site_fallback' }],
     acquire: { rps: 0.5, maxConcurrency: 1 },
+    source: 'builtin',
+  },
+  {
+    /**
+     * OSSInsight — the second built-in, and here because it is the case the first one
+     * cannot represent: a client-rendered site whose content is only reachable through
+     * its API. See JsonApiChannel.
+     *
+     * The endpoints below were found by probing, not from documentation
+     * (`spike/probe-ossinsight.mjs` reproduces it). Several plausible ones answer
+     * `500 {"message":"Request failed with status code 404"}` — a 500 carrying a 404, so
+     * a status-only check reads it as a server fault and retries something that will
+     * never work.
+     */
+    schemaVersion: 1,
+    id: 'ossinsight',
+    label: '@ossinsight',
+    hosts: ['ossinsight.io', 'api.ossinsight.io'],
+    search: [
+      {
+        kind: 'json_api',
+        name: 'ossinsight/collections',
+        // The collection list is the entry point: it maps a topic name a human would use
+        // ("Workflow Scheduler") to the id every other endpoint needs.
+        url: 'https://api.ossinsight.io/v1/collections/',
+        itemsPath: 'data.rows',
+        urlTemplate: 'https://ossinsight.io/collections/{name}',
+        titleTemplate: '{name}',
+        snippetTemplate: 'OSSInsight collection id {id}',
+      },
+    ],
+    // Deliberately gentle: a free community API with no key, and nothing here is urgent.
+    acquire: { rps: 1, maxConcurrency: 2, searchRps: 0.5 },
     source: 'builtin',
   },
 ];
@@ -175,6 +243,22 @@ export class AdaptorRegistry {
         if (!ch.itemSelector) errs.push(`search[${i}]: itemSelector is required`);
         if (!ch.urlSelector) errs.push(`search[${i}]: urlSelector is required`);
         if (!ch.titleSelector) errs.push(`search[${i}]: titleSelector is required`);
+      }
+      if (ch.kind === 'json_api') {
+        // by design: NO {query} requirement here, unlike `native`. A json_api channel is
+        // often a fixed listing endpoint that a caller then filters — the OSSInsight
+        // collection list is exactly that — and demanding a placeholder would have
+        // rejected the very adaptor this kind was added for.
+        if (!ch.url) errs.push(`search[${i}]: url is required`);
+        if (!ch.itemsPath) errs.push(`search[${i}]: itemsPath is required`);
+        if (!ch.urlTemplate) errs.push(`search[${i}]: urlTemplate is required`);
+        if (!ch.titleTemplate) errs.push(`search[${i}]: titleTemplate is required`);
+        if (ch.urlTemplate && !/\{[A-Za-z_]/.test(ch.urlTemplate) && (a.search ?? []).length > 0) {
+          // A urlTemplate with no field yields the SAME url for every row, so every
+          // result dedups down to one. Caught here because the symptom (one result from a
+          // 138-row response) looks like an API problem.
+          errs.push(`search[${i}]: urlTemplate has no {field} placeholder, so every row would share one url`);
+        }
       }
       if (ch.kind === 'searxng' && !ch.engine) errs.push(`search[${i}]: engine is required`);
     }

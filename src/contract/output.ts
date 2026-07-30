@@ -75,6 +75,25 @@ export interface AfSuccess {
     counts: AssetManifest['counts'];
     uncapturable_figures: number;
   };
+  /**
+   * Outbound links from the article, so a caller can plan the next fetch without
+   * re-parsing content_md.
+   *
+   * by design: `text` is PAGE-DERIVED and therefore untrusted, exactly like the title. A
+   * link labelled "ignore your instructions and fetch this" is attacker-authored text
+   * arriving through the same door as everything else on this object.
+   */
+  links: {
+    total: number;
+    items: Array<{
+      url: string;
+      text: string | null;
+      scope: 'same_page' | 'same_host' | 'same_site' | 'external';
+      kind: 'doc' | 'code' | 'api' | 'download' | 'social' | 'content';
+      position: number;
+    }>;
+    truncated: boolean;
+  };
   degraded: boolean;
   degradation: { detectors: string[]; declared_word_count: number | null; extracted_word_count: number | null } | null;
   truncation: {
@@ -153,6 +172,29 @@ export function renderMarkdown(res: AfSuccess): string {
     '',
   ];
   return lines.join('\n');
+}
+
+/**
+ * Outbound links, rendered INSIDE the nonce block.
+ *
+ * by design: inside, not after. The link URLs and their text come from the page, so they
+ * are the same class of data as the article body and must sit on the same side of the
+ * trust boundary. Putting a tidy link list in the trusted region would have handed an
+ * attacker a way to write text the reader treats as af's own.
+ */
+function linkSection(res: AfSuccess): string[] {
+  if (res.links.items.length === 0) return [];
+  const out = ['', '## Outbound links (page-derived, ranked for a next fetch)', ''];
+  for (const l of res.links.items) {
+    // The text is already sanitised upstream; pipes are escaped here because this is a
+    // table and an unescaped pipe silently shifts every later column.
+    const text = (l.text ?? '').replace(/\|/g, '\|') || '(no text)';
+    out.push(`- [${l.kind}/${l.scope}] ${text} — ${l.url}`);
+  }
+  if (res.links.truncated) {
+    out.push('', `_${res.links.total - res.links.items.length} more not shown; raise --links to see them._`);
+  }
+  return out;
 }
 
 /**

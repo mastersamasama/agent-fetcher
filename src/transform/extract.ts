@@ -17,6 +17,7 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
+import { extractLinks, type OutboundLink } from './links.js';
 // @ts-expect-error -- no bundled types
 import { gfm } from 'turndown-plugin-gfm';
 import { stakeAssets, type AssetRecord, type MinimalElement } from './assets.js';
@@ -48,6 +49,11 @@ export interface ExtractOutcome {
   byline: string | null;
   declaredWordCount: number | null;
   isAccessibleForFree: boolean | null;
+  /**
+   * Outbound links from the WINNING article content — see transform/links.ts for why it
+   * is the article and not the page.
+   */
+  links: OutboundLink[];
 }
 
 function textLengthOf(html: string): number {
@@ -193,6 +199,11 @@ export async function extract(
   const stakedHtml = (document.querySelector('#af-root') as unknown as { innerHTML: string }).innerHTML;
   const markdown = newTurndown().turndown(stakedHtml);
 
+  // From the PRE-staking html: staking rewrites <img src> to af:// placeholders, and
+  // while it leaves anchors alone, reading links before any rewriting keeps the two
+  // transformations independent of each other's ordering.
+  const links = extractLinks(picked.winner.contentHtml, url);
+
   // Prefer the upstream metadata (it reads JSON-LD / OpenGraph), fall back to
   // Readability's own title when upstream produced nothing.
   return {
@@ -211,5 +222,6 @@ export async function extract(
     byline: up.byline,
     declaredWordCount: up.declaredWordCount,
     isAccessibleForFree: up.isAccessibleForFree,
+    links,
   };
 }

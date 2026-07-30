@@ -37,6 +37,7 @@ af get options:
   --proxy <url>          http/socks proxy; also honours AF_PROXY_URL
   --deadline <ms>        transport deadline (default 20000)
   --cache use|refresh|off  default use
+  --links <n>            how many ranked outbound links to emit (default 40, 0 = count only)
   --max-age <s>          demand content fresher than the configured TTL
   --session <id>         attach a stored session; cache entries stay scoped to it
   --ignore-robots        explicit override; recorded in provenance
@@ -168,11 +169,11 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'get') {
-    const valueFlags = new Set(['--max-chars', '--images', '--proxy', '--deadline', '--cache', '--max-age', '--session', '--stage']);
+    const valueFlags = new Set(['--max-chars', '--images', '--proxy', '--deadline', '--cache', '--max-age', '--session', '--stage', '--links']);
     const urls = rest.filter((a, i) => !a.startsWith('--') && !valueFlags.has(rest[i - 1] ?? ''));
     if (urls.length === 0) return fail('get requires at least one <url>');
 
-    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, stage: 'auto', allowChallenge: false };
+    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, linkLimit: 40, stage: 'auto', allowChallenge: false };
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       switch (a) {
@@ -210,6 +211,12 @@ async function main(argv: string[]): Promise<number> {
         case '--ignore-robots':
           flags.ignoreRobots = true;
           break;
+        case '--links': {
+          const n = Number.parseInt(rest[++i] ?? '', 10);
+          if (!Number.isInteger(n) || n < 0) return fail('--links needs a non-negative integer');
+          flags.linkLimit = n;
+          break;
+        }
         case '--cache': {
           const v = rest[++i];
           if (v !== 'use' && v !== 'refresh' && v !== 'off') return fail('--cache must be use, refresh or off');

@@ -18,6 +18,8 @@
  * auth-required contract forbids returning the body, destroying content we had.
  */
 
+import { detectStructured } from '../transform/structured.js';
+
 export type Classification =
   | { kind: 'ok' }
   | { kind: 'challenge'; vendor: string; evidence: string[] }
@@ -35,6 +37,19 @@ export type Classification =
    * capability.
    */
   | { kind: 'client_rendered'; detectors: string[] }
+  /**
+   * A structured (JSON) body: data, and therefore already a success.
+   *
+   * by design: recognised BEFORE the article checks, because every one of them would
+   * report a false negative on it — a JSON document has no article, no paywall and no
+   * login form. Measured on api.ossinsight.io: without this, `af get` classified a
+   * complete response as `empty`, escalated to the browser stage, opened a VISIBLE window
+   * and spent 48s before failing on data it already held.
+   *
+   * by design: 2xx ONLY. An API answering 401/403 also returns JSON, and there the STATUS
+   * is the signal; treating that as a success would report an access denial as content.
+   */
+  | { kind: 'structured'; format: 'json'; shape: string; rowCount: number | null }
   | { kind: 'empty' };
 
 export interface ClassifyInput {
@@ -213,6 +228,12 @@ export function detectClientRendered(input: ClassifyInput): string[] {
 const THIN_BODY_CONJOINED = new Set(['password_field_and_thin_body', 'login_form_action']);
 
 export function classify(input: ClassifyInput): Classification {
+  // Structured data first — see the `structured` arm for why, and why only on a 2xx.
+  if (input.status >= 200 && input.status < 300) {
+    const st = detectStructured(input.rawHtml);
+    if (st) return { kind: 'structured', format: st.format, shape: st.shape, rowCount: st.rowCount };
+  }
+
   // 0. A 2xx that yielded a substantial body is a success. Run soft-degrade over it
   //    (the body can be real and still be truncated) but never call it blocked.
   const substantial = input.status >= 200 && input.status < 300 && input.extractedText.length >= ARTICLE_FLOOR_CHARS;
@@ -274,6 +295,10 @@ export function escalationAdvice(
       return { escalate: true, axis: 'transport', reason: `soft_degraded:${c.detectors.join('+')}` };
     case 'auth_required':
       return { escalate: false, axis: null, reason: 'needs_session_not_capability' };
+    case 'structured':
+      // Terminal by construction: no renderer turns JSON into prose, so escalating would
+      // spend the most expensive stages to obtain the identical bytes.
+      return { escalate: false, axis: null, reason: 'structured_body_is_already_the_content' };
     case 'client_rendered':
       // Transport, not identity: rendering is a missing capability and rotating exits
       // cannot supply it.

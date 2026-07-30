@@ -33,6 +33,9 @@
 | adaptor + 檢索 + 確定性 merge | ✅ 單元 | `af search` 預設 `auto` 用無鑰引擎，**不需要** SearXNG |
 | SearXNG 整合 | ✅ 協定 mock 驗證 | Docker daemon 未啟動，改用本機 mock 說真實協定，五種模式。**mock 比真實實例更強**：真實例只會走 happy path，而三種從外部看一模一樣、解法卻無關的失敗（json format 未開 / SearXNG 自身 botdetection / 上游被限速回 200+空陣列）只有可控伺服器能按需產生。這次也抓到我把 `probeSearxng` 語意寫反了 |
 | cache 路徑可設定 | ✅ 實跑 | `af cache set-path <dir> [--move]` 寫進 config.json（不是環境變數）。**跨磁碟搬遷是主要情境**：`rename()` 回 EXDEV，實測 C: → D: 全部失敗，補了 copy-then-delete |
+| 內文連結抽取（爬取前提） | ✅ 單元 + 實跑 | `af get --links`。取**選中文章**的連結而非整頁：一頁有 40–200 個導覽連結對上正文約 10 個，把全部交出去就是三步爬取變成整站鏡像的典型路徑。meituan 實跑：2 筆，正確把引用的 GitHub repo 判為 `code/external` 排第一 |
+| `json_api` 通道 | ✅ 單元 + 實跑 | ossinsight 是 Docusaurus SPA，分析頁不含數字（剝掉 script 只剩 3685 字 CSS），API 才是唯一可行通道。`urlTemplate` 用**欄位**插值，因為 JSON API 給的是識別碼不是連結 |
+| structured（JSON）響應 | ✅ 單元 + 實跑 | JSON API 能抓到之後才暴露的缺陷：分類器判「沒有文章」→ 升級到**可見瀏覽器視窗** → 48 秒後失敗，而完整響應在第 9 秒就已在手上。現在是終端成功，2.3 秒 |
 | 契約層（16 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
 | 批次取得（共用瀏覽器 context） | ✅ 實跑 | worst-of-batch exit code |
 | 跨程序 daemon | ❌ 刻意不做 | 見 `src/acquire/browser.ts` 的 `BrowserSession` 註解：IPC 後面持有活 session 是憑證洩漏面，批次取得以零 IPC 面拿到同樣收益 |
@@ -42,6 +45,13 @@
 匯入 `httpcloak` 會讓 Node 在 Windows teardown 時以 `0xC0000409` 崩潰，使**每一個** exit code
 都變成 `3221226505`。整個契約在修掉之前是無效的。修法是把 transport 隔離到子程序（`src/transport/`）。
 `closeAllSessions()` / `process.exit()` / `process.reallyExit()` 全部無效，因為崩潰發生在 JS 退出路徑之後。
+
+**三步爬取實跑**（回答「最熱門的 Workflow Scheduler 是哪個、差異為何」）：
+`af search --source @ossinsight` → collection id 10057 →
+`af get .../collections/10057/ranking_by_stars/` → `af get .../gh/repo/{owner}/{repo}` ×9。
+**過程中量到一個命名陷阱**：端點叫 `ranking_by_stars`，實際排的是近期星數**成長**而非總量
+（rank 1 = kestra 21.7k，總量最高的 airflow 43.8k 排第 5），且 9 個 repo 只有 5 個進榜。
+照 rank 1 回報就會答錯 —— 這是必須補第三步的原因。
 
 **驗證目標已由量測定案**（`spike/pick-targets.mjs`，拿候選站跑 af 自己的分類器，只留真的展現該行為的）：
 

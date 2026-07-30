@@ -247,6 +247,7 @@ describe('content plane markers', () => {
       counts: { total: 0, pending: 0, downloaded: 0, failed: 0, skipped: 0, uncapturable: 0 },
       uncapturable_figures: 0,
     },
+    links: { total: 0, items: [], truncated: false },
     degraded: false,
     degradation: null,
     truncation: { mode: 'full' as const, kept_chars: 9, dropped_chars: 0, how_to_get_full: 'af get x --full' },
