@@ -286,19 +286,19 @@ describe('LadderMemory', () => {
   });
 
   it('expires entries so a stale verdict cannot pin a host forever', async () => {
-    const m = new LadderMemory(dir, 0);
+    // Negative ttl, not 0-plus-sleep: the sleep version sat on the second boundary and
+    // flaked under load.
+    const m = new LadderMemory(dir, -1);
     for (let i = 0; i < PROMOTE_AFTER; i++) {
       await m.record('x.test', 'https://x.test/a', 'direct', { stage: 'browser', ok: true });
     }
-    await new Promise((r) => setTimeout(r, 1100));
     expect(await m.get('x.test', pathClass('https://x.test/a'), 'direct')).toBeNull();
     expect((await m.startStage('x.test', 'https://x.test/a', 'direct', 'stealth', 1)).reason).toBe('no_memory');
   });
 
   it('gc drops expired entries', async () => {
-    const m = new LadderMemory(dir, 0);
+    const m = new LadderMemory(dir, -1);
     await m.record('x.test', 'https://x.test/a', 'direct', { stage: 'browser', ok: true });
-    await new Promise((r) => setTimeout(r, 1100));
     expect((await m.gc()).removed).toBe(1);
   });
 });

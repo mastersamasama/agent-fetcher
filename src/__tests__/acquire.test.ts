@@ -62,9 +62,11 @@ describe('DocumentCache', () => {
   });
 
   it('honours the ttl and a stricter caller override', async () => {
-    const c = new DocumentCache(dir, 0);
+    // by design: a NEGATIVE ttl rather than 0 plus a sleep. Second-resolution rounding
+    // put the sleep-based version right on the boundary, so it failed under load — a
+    // flaky suite makes the gate that runs it meaningless.
+    const c = new DocumentCache(dir, -1);
     await c.set(anon, { md: 'x' });
-    await new Promise((r) => setTimeout(r, 1100));
     expect(await c.get(anon)).toBeNull();
 
     const c2 = new DocumentCache(dir, 3600);
@@ -87,9 +89,8 @@ describe('DocumentCache', () => {
   });
 
   it('gc removes expired entries and reports counts', async () => {
-    const c = new DocumentCache(dir, 0);
+    const c = new DocumentCache(dir, -1);
     await c.set(anon, { md: 'x' });
-    await new Promise((r) => setTimeout(r, 1100));
     const res = await c.gc();
     expect(res.removed).toBe(1);
     expect(res.kept).toBe(0);
@@ -118,10 +119,15 @@ describe('HostLimiter', () => {
     // Taking a slot costs a lock plus file IO; an unclamped 10 ms lease would be
     // reaped before the request it guards even started.
     const l = new HostLimiter(dir, { ...DEFAULT_POLICY, rps: 0, maxConcurrency: 1 });
+    const before = Date.now();
     expect((await l.tryAcquire('ex.test', 10)).ok).toBe(true);
     expect((await l.tryAcquire('ex.test', 10)).ok).toBe(false);
     const st = await l.inspect('ex.test');
-    expect(st.leases[0]!.expiresAt - Date.now()).toBeGreaterThan(MIN_LEASE_TTL_MS - 300);
+    // by design: assert the lease's GRANTED length, measured from before the call, not
+    // the time left when we happen to look. The remaining-time version subtracted the
+    // lock and file IO of the second acquire and so flaked on a slower machine — the
+    // property under test is the clamp, not this process's speed.
+    expect(st.leases[0]!.expiresAt - before).toBeGreaterThanOrEqual(MIN_LEASE_TTL_MS);
   });
 
   it('recovers a slot whose lease expired without release (the kill -9 case)', async () => {
