@@ -1,0 +1,15 @@
+{
+  "failed_gates": [],
+  "reviewer_feedback": [],
+  "failures_jsonl": [],
+  "refuted_hypotheses": [],
+  "confirmed_evidence": [],
+  "discovered_gaps": [],
+  "explored_perspectives": [],
+  "dry_round_count": 1,
+  "custom": {
+    "recipe": "gates",
+    "label": "phase 2: matrix, persona, ladder, stealth, transport isolation",
+    "target": "D:\\programme\\ai\\agent-fetcher\\src"
+  }
+}

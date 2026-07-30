@@ -1,0 +1,48 @@
+{
+  "session_id": "loop-20260730-543fc779",
+  "schema_version": "loop-session-1.0",
+  "recipe": "gates",
+  "loop_id": "triggered_gates",
+  "mode": "verification",
+  "label": "phase 2: matrix, persona, ladder, stealth, transport isolation",
+  "status": "converged",
+  "config": {
+    "max_iter": 5,
+    "k_dry": null,
+    "blocking_severity": "BLOCKER",
+    "require_fixed": "BLOCKER",
+    "token_budget_advisory": 10000
+  },
+  "target": {
+    "path": "D:\\programme\\ai\\agent-fetcher\\src",
+    "kind": "dir",
+    "files": 34,
+    "sha256_by_round": {
+      "0": "77886e4fc6f9158ef4537c8d003b7560fe641c47e46ad712181d5a9c96a2cbd4",
+      "1": "77886e4fc6f9158ef4537c8d003b7560fe641c47e46ad712181d5a9c96a2cbd4"
+    }
+  },
+  "round": 1,
+  "dry_round_count": 1,
+  "tokens_reported": 210000,
+  "gates_ever_supplied": true,
+  "latest_gates_verdict": "pass",
+  "prev_gate_fails": [],
+  "prev_round_new": 0,
+  "prev_round_verdict": "converged",
+  "findings": [],
+  "rounds": [
+    {
+      "round": 1,
+      "submitted": 0,
+      "new": 0,
+      "dup": 0,
+      "gates_verdict": "pass",
+      "verdict": "converged",
+      "ts": "2026-07-30T08:49:15Z"
+    }
+  ],
+  "ts_start": "2026-07-30T08:49:14Z",
+  "ts_end": "2026-07-30T08:49:15Z",
+  "prev_round_new_blocking": 0
+}
