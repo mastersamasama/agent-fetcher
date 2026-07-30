@@ -116,6 +116,10 @@ far above a retry, an exit rotation, or even a 40-120s stealth attempt. So:
 
 ## Multi-step crawls
 
+When fetching several URLs in one invocation, pass `--jsonl`: batch mode emits one object
+**per URL**, and pretty-printed JSON objects back to back cannot be parsed without a
+streaming parser. `--jsonl` makes both the single and the batch case a line loop.
+
 `af get` returns a `links` object alongside the content: the article's outbound links,
 each with a `scope` (same_page / same_host / same_site / external) and a `kind`
 (doc / code / api / download / social / content), ranked so the most crawl-worthy come
@@ -146,6 +150,41 @@ cannot rebuild.
 (`obey` by default). Per-call `--ignore-robots` still wins. Either way the decision is
 recorded in `provenance.robots`, so the output always says which policy produced it —
 and it stays a decision for the operator, not one you make on your own initiative.
+
+## Registering a source at runtime
+
+`af adaptor add [<file.json>]` (or JSON on stdin) validates and stores an adaptor **before**
+writing it, so a definition that would fail to load is rejected now rather than reported as
+a "problem" on every later command. `af adaptor test @label "<query>"` then actually runs
+every channel — a schema-valid adaptor whose selectors match nothing is the normal failure
+and validation cannot see it, so testing is not optional. `af adaptor rm @label` removes a
+user adaptor; a built-in is shadowed by adding one with the same `id`, never deleted.
+
+Adaptors live one file per adaptor under the **config** directory, not the cache, so
+`af cache gc` and `af cache set-path` can never sweep or orphan them. `af adaptor ls --json`
+reports `adaptor_dir`, every channel's full definition (use it as a worked example), and
+`problems[]` for any stored file that failed to load.
+
+Channel kinds, best first: `json_api` (a JSON endpoint — the only thing that works on a
+client-rendered site), `native` (the site's own HTML search, via CSS selectors),
+`site_fallback` (a `site:` search; needs no external service, and worth including as a
+trailing channel so the source survives the site changing), `searxng` (only if you run one).
+
+## Exits and proxies
+
+`af` limits itself per host across processes. For a different exit:
+
+- `proxy.mode: auto` (the default) probes `127.0.0.1:7890` once per invocation and routes
+  through a local proxy kernel (clash / mihomo) if one answers. `provenance.proxy` reports
+  what actually happened — `local_kernel`, `explicit` or `direct` — with a `detail` string,
+  rather than echoing the configured mode.
+- `--proxy <url>` / `AF_PROXY_URL` names one and always wins.
+- `AF_PROXY_POOL="socks5://a:1080@TW,socks5://b:1080@JP"` is the only thing that enables
+  rotation. `provenance.proxy.pool_size` of 1 means the identity axis cannot rotate.
+- `AF_PROXY_MODE=passive` keeps af direct while a kernel keeps serving everything else.
+
+af reads the kernel's listener and never writes to its controller API: changing the
+selected node would change the exit for every other program on the machine.
 
 ## Registered source labels
 

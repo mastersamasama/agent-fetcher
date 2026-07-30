@@ -228,7 +228,7 @@ describe('content plane markers', () => {
       identity_axis: 'degenerate' as const,
       ladder_start: { stage: 'http', reason: 'no_memory', clamped: false },
       exit_pool_size: 1,
-      proxy: { mode: 'off' as const, node: null },
+      proxy: { mode: 'direct' as const, node: null, detail: 'proxy.mode is off', pool_size: 1 },
       cache: { hit: false, cached_at: null, age_seconds: null },
       robots: { decision: 'not_checked' as const, source: null },
       extractor: 'readability',

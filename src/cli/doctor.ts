@@ -105,9 +105,19 @@ export async function runDoctor(asJson: boolean): Promise<number> {
   checks.push({
     key: 'proxy:mihomo-mixed-port',
     status: proxyUp ? 'ok' : 'degraded',
-    detail: proxyUp ? `reachable on 127.0.0.1:${cfg.proxy.mixedPort}` : `no listener on 127.0.0.1:${cfg.proxy.mixedPort}`,
+    // Says whether af will USE it, not merely whether it is open: the two were the same
+    // sentence while `auto` silently ignored the port.
+    detail: proxyUp
+      ? cfg.proxy.mode === 'auto'
+        ? `reachable on 127.0.0.1:${cfg.proxy.mixedPort} and af routes through it (proxy.mode=auto)`
+        : `reachable on 127.0.0.1:${cfg.proxy.mixedPort} but proxy.mode=${cfg.proxy.mode}, so af does not use it`
+      : `no listener on 127.0.0.1:${cfg.proxy.mixedPort}`,
     required_for: 'optional — af get falls back to a direct connection',
-    remediation: proxyUp ? null : 'Start clash/mihomo with a mixed port, or set AF_PROXY_MODE=off to silence this.',
+    remediation: proxyUp
+      ? null
+      : cfg.proxy.mode === 'auto'
+        ? 'Nothing is listening, so af connects directly. Start clash/mihomo with a mixed port to route through it, or set AF_PROXY_MODE=off to silence this check.'
+        : `proxy.mode is ${cfg.proxy.mode}, so this port would not be used even if it were open.`,
   });
 
   // cache dir writability

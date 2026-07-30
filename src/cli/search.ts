@@ -10,9 +10,10 @@
  */
 import { transportFetch } from '../transport/client.js';
 import { mergeResults, type ChannelReport, type RawResult } from '../retrieve/merge.js';
-import { AdaptorRegistry, channelName, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
+import { AdaptorRegistry, channelName, implicitAdaptor, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
 import { searxngSearch, nativeSearch, probeSearxng, emptyReport } from '../retrieve/channels.js';
 import { jsonApiSearch } from '../retrieve/jsonapi.js';
+import { buildRegistry } from '../retrieve/store.js';
 import {
   braveSearch,
   ddgSearch,
@@ -55,7 +56,7 @@ const htmlFetcher = async (url: string): Promise<{ status: number; html: string 
  * otherwise a keyless engine answers, chosen by query shape — Brave for `site:` because
  * DuckDuckGo was measured to return an empty 202 for that shape.
  */
-async function generalSearch(
+export async function generalSearch(
   query: string,
   limit: number,
   backend: string,
@@ -182,7 +183,10 @@ function sanitiseResults(rs: RawResult[]): RawResult[] {
 
 export async function runSearch(query: string, flags: SearchFlags): Promise<number> {
   const cfg = await loadConfig();
-  const registry = new AdaptorRegistry();
+  // buildRegistry, not `new AdaptorRegistry()`: the bare constructor sees only the
+  // built-ins, so a user-added source would be silently unknown to `af search` — the one
+  // command it exists for.
+  const { registry } = await buildRegistry();
   const minResults = flags.minResults ?? DEFAULT_MIN_RESULTS;
   const searxngUrl = cfg.searxng.url || null;
   const backend = flags.engine ?? cfg.search.backend;
@@ -228,19 +232,40 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
     });
   } else {
     for (const label of flags.sources) {
-      const a = registry.byLabel(label);
+      let a = registry.byLabel(label);
       if (!a) {
-        process.stdout.write(
-          JSON.stringify(
-            afError('CONFIG_ERROR', `No adaptor registered for ${label}.`, { known: registry.all().map((x) => x.label) }, {
-              human: 'Run: af adaptor ls',
-              agent: 'The requested source label is not registered. Available labels are listed in evidence.known.',
-            }),
-            null,
-            2,
-          ) + '\n',
-        );
-        return EXIT.CONFIG_ERROR;
+        // by design: an unregistered label that LOOKS LIKE A HOSTNAME gets an implicit
+        // adaptor whose only channel is a `site:` search. This is what makes `--source`
+        // zero-configuration, and it was documented from the first version while the code
+        // hard-failed instead — so the advertised "any host works without registering"
+        // was reachable through `af get` and not through the one command it was for.
+        //
+        // by design: the hostname test is what keeps a TYPO an error. `--source @meitaun`
+        // has no dot, so it is a mistyped label and still fails loudly; turning it into a
+        // site: search for a host that does not exist would return zero results and look
+        // like "this source has nothing", which is the wrong diagnosis entirely.
+        const bare = label.replace(/^@/, '');
+        if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(bare)) {
+          a = implicitAdaptor(bare.toLowerCase());
+        } else {
+          process.stdout.write(
+            JSON.stringify(
+              afError(
+                'CONFIG_ERROR',
+                `No adaptor registered for ${label}, and it is not a hostname.`,
+                { known: registry.all().map((x) => x.label) },
+                {
+                  human: 'Run: af adaptor ls — or pass a hostname, which needs no registration.',
+                  agent:
+                    'The label is neither a registered adaptor nor a hostname. evidence.known lists the registered labels; alternatively pass a bare hostname such as example.com and an implicit site:-scoped source is used.',
+                },
+              ),
+              null,
+              2,
+            ) + '\n',
+          );
+          return EXIT.CONFIG_ERROR;
+        }
       }
       for (const ch of a.search ?? [{ kind: 'site_fallback' as const }]) planned.push({ adaptor: a, ch });
     }

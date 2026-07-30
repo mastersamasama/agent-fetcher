@@ -9,7 +9,7 @@
  */
 import { runGetBatch, type GetFlags } from './cli/get.js';
 import { runSearch, type SearchFlags } from './cli/search.js';
-import { runAdaptorLs, runAdaptorTest } from './cli/adaptor.js';
+import { runAdaptorLs, runAdaptorTest, runAdaptorAdd, runAdaptorRm } from './cli/adaptor.js';
 import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
 import { runDoctor } from './cli/doctor.js';
 import { runCache, runCacheSetPath } from './cli/cache.js';
@@ -23,6 +23,8 @@ Usage:
   af login <url> --i-am-a-human   (human-only; opens a visible browser)
   af sessions ls [--json] | rm <id>
   af adaptor ls [--json|--markdown]
+  af adaptor add [<file.json>] [--json]   (or pipe the adaptor JSON on stdin)
+  af adaptor rm <@label> [--json]
   af adaptor test <@label> [query] [--json]
   af cache path | set-path <dir> [--move] | gc
   af doctor [--json]
@@ -30,6 +32,10 @@ Usage:
 
 af get options:
   --json                 structured output (default: markdown with frontmatter)
+  --jsonl                one compact JSON object per line; implies --json.
+                         Use this when fetching several URLs: batch mode emits one
+                         object per URL, and pretty-printed objects back to back
+                         need a streaming parser.
   --full                 no truncation (default: preview)
   --max-chars <n>        truncate at n chars, on block boundaries
   --images caption|path  caption = placeholder + alt (no network)
@@ -150,7 +156,18 @@ async function main(argv: string[]): Promise<number> {
       if (!label) return fail('adaptor test requires a @label');
       return runAdaptorTest(label, args.slice(1).join(' ') || 'test', asJson);
     }
-    return fail('adaptor takes: ls | test');
+    if (sub === 'add') {
+      // A bare `af adaptor add` reads stdin, which is how an agent hands over a definition
+      // it just composed without needing a temp file.
+      const file = rest[1] && !rest[1].startsWith('--') ? rest[1] : null;
+      return runAdaptorAdd(file, asJson);
+    }
+    if (sub === 'rm') {
+      const label = rest[1];
+      if (!label) return fail('adaptor rm requires a <@label>');
+      return runAdaptorRm(label, asJson);
+    }
+    return fail('adaptor takes: ls | add | rm | test');
   }
 
   if (cmd === 'cache') {
@@ -173,7 +190,7 @@ async function main(argv: string[]): Promise<number> {
     const urls = rest.filter((a, i) => !a.startsWith('--') && !valueFlags.has(rest[i - 1] ?? ''));
     if (urls.length === 0) return fail('get requires at least one <url>');
 
-    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, linkLimit: 40, stage: 'auto', allowChallenge: false };
+    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, jsonl: false, linkLimit: 40, stage: 'auto', allowChallenge: false };
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       switch (a) {
@@ -210,6 +227,10 @@ async function main(argv: string[]): Promise<number> {
         }
         case '--ignore-robots':
           flags.ignoreRobots = true;
+          break;
+        case '--jsonl':
+          flags.jsonl = true;
+          flags.json = true;
           break;
         case '--links': {
           const n = Number.parseInt(rest[++i] ?? '', 10);

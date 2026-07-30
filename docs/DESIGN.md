@@ -36,6 +36,10 @@
 | 內文連結抽取（爬取前提） | ✅ 單元 + 實跑 | `af get --links`。取**選中文章**的連結而非整頁：一頁有 40–200 個導覽連結對上正文約 10 個，把全部交出去就是三步爬取變成整站鏡像的典型路徑。meituan 實跑：2 筆，正確把引用的 GitHub repo 判為 `code/external` 排第一 |
 | `json_api` 通道 | ✅ 單元 + 實跑 | ossinsight 是 Docusaurus SPA，分析頁不含數字（剝掉 script 只剩 3685 字 CSS），API 才是唯一可行通道。`urlTemplate` 用**欄位**插值，因為 JSON API 給的是識別碼不是連結 |
 | structured（JSON）響應 | ✅ 單元 + 實跑 | JSON API 能抓到之後才暴露的缺陷：分類器判「沒有文章」→ 升級到**可見瀏覽器視窗** → 48 秒後失敗，而完整響應在第 9 秒就已在手上。現在是終端成功，2.3 秒 |
+| user adaptor 持久化 | ✅ 單元 + 實跑 | `af adaptor add/rm`，一檔一個 adaptor，存在**設定**目錄而非 cache（`cache gc` 永遠掃不到）。這補的是一個**型別宣稱、程式從未提供**的能力：`source: 'user'` 從第一版就在，但沒有任何程式載入它，所以「註冊一個來源」等於改 TypeScript 再編譯 |
+| `--source` 零設定 | ✅ 實跑 | 同類缺陷：文件從第一版就說「未註冊的 host 也能用」，但 `af search --source` 在 `byLabel` 落空時直接硬失敗，永遠到不了 `implicitAdaptor`。修正時保留「打錯的標籤仍報錯」——把 `@meitaun` 靜默轉成不存在主機的 site: 搜尋會回零結果，讀起來像「這個來源沒東西」，是完全錯誤的診斷 |
+| 本機代理核心（clash/mihomo） | ✅ 單元 + 實跑 | 同類缺陷，而且是使用者最初提的問題之一：`mixedPort` 只被 `doctor` 探測並回報為健康檢查（remediation 還寫「啟動 clash/mihomo」），但**沒有任何程式用它抓取**。預設 `auto` 什麼都沒做。現在 `provenance.proxy` 回報**實際發生**的事而非設定值 |
+| `--jsonl` 批次輸出 | ✅ 實跑 | 批次模式每個 URL 輸出一個物件，pretty-print 串接後無法解析。本工具的主要消費者是程式，而批次是建議的多 URL 做法 —— 建議路徑不該是最難解析的那條 |
 | 契約層（16 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
 | 批次取得（共用瀏覽器 context） | ✅ 實跑 | worst-of-batch exit code |
 | 跨程序 daemon | ❌ 刻意不做 | 見 `src/acquire/browser.ts` 的 `BrowserSession` 註解：IPC 後面持有活 session 是憑證洩漏面，批次取得以零 IPC 面拿到同樣收益 |
@@ -45,6 +49,11 @@
 匯入 `httpcloak` 會讓 Node 在 Windows teardown 時以 `0xC0000409` 崩潰，使**每一個** exit code
 都變成 `3221226505`。整個契約在修掉之前是無效的。修法是把 transport 隔離到子程序（`src/transport/`）。
 `closeAllSessions()` / `process.exit()` / `process.reallyExit()` 全部無效，因為崩潰發生在 JS 退出路徑之後。
+
+**agent skill 已建立並實跑驗證**：`~/.claude/skills/acquire/`（SKILL.md + reference/adaptor-recipes.md）。
+自動觸發、自動路由 —— 路由鍵是**agent 手上有什麼**（URL / 問題 / 具名站點 / 非零 exit code），
+不是使用者選命令。`spike/verify-skill-claims.mjs` 把 skill 宣稱的每個命令實跑一次：**11/11 通過**。
+會騙人的 skill 比沒有更糟，因為 agent 會照做而查不出為什麼結果不合理。
 
 **三步爬取實跑**（回答「最熱門的 Workflow Scheduler 是哪個、差異為何」）：
 `af search --source @ossinsight` → collection id 10057 →

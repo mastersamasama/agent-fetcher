@@ -37,7 +37,22 @@ export interface Provenance {
   identity_axis: 'available' | 'degenerate';
   ladder_start: { stage: string; reason: string; clamped: boolean };
   exit_pool_size: number;
-  proxy: { mode: 'auto' | 'passive' | 'off'; node: string | null };
+  /**
+   * What the exit actually was, not what was configured.
+   *
+   * by design: the values are OUTCOMES (`explicit` / `local_kernel` / `direct`), replacing
+   * the configured mode (`auto` / `passive` / `off`). Echoing the configuration made
+   * `auto` read identically whether af had found a local proxy kernel and routed through
+   * it or found nothing and gone out direct — the one distinction a reader of this field
+   * needs.
+   */
+  proxy: {
+    mode: 'explicit' | 'local_kernel' | 'direct';
+    node: string | null;
+    detail: string;
+    /** 1 means the identity axis cannot rotate, however the exit was obtained. */
+    pool_size: number;
+  };
   cache: { hit: boolean; cached_at: string | null; age_seconds: number | null };
   robots: { decision: 'allow' | 'deny' | 'unknown' | 'not_checked'; source: string | null };
   extractor: string;

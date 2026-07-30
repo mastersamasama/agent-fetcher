@@ -23,6 +23,7 @@ import { detectStructured, renderStructured } from '../transform/structured.js';
 import { declaredCharset, suspectsLegacyMisdecode, mojibakeRatio } from '../transform/charset.js';
 import { acquire } from '../acquire/orchestrate.js';
 import { ExitPool } from '../acquire/persona.js';
+import { resolveProxy } from '../acquire/localproxy.js';
 import { BrowserSession, profileDir } from '../acquire/browser.js';
 import { LadderMemory, type StageClass } from '../acquire/ladder.js';
 import { RobotsService, type RobotsVerdict } from '../acquire/robots.js';
@@ -51,6 +52,8 @@ export interface GetFlags {
   cache: 'use' | 'refresh' | 'off';
   maxAgeSeconds?: number | undefined;
   ignoreRobots: boolean;
+  /** One compact JSON object per line. Implies --json. */
+  jsonl: boolean;
   /** How many ranked links to emit. 0 omits the list but keeps the total. */
   linkLimit: number;
   sessionId?: string | undefined;
@@ -95,8 +98,18 @@ export function truncateAtBlock(md: string, limit: number): { text: string; drop
   return { text, dropped: md.length - text.length };
 }
 
-function emit(obj: unknown): void {
-  process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
+/**
+ * Emit one result object.
+ *
+ * by design: `--jsonl` exists because batch mode writes one object PER URL, and with
+ * pretty-printing that is several concatenated multi-line JSON documents, which cannot be
+ * read without a streaming parser or counting braces. The primary consumer of this tool is
+ * a program, and the recommended way to fetch several URLs is one batched invocation — so
+ * the recommended path must not be the hardest one to parse. One compact object per line
+ * makes the single and the batch case the same line loop.
+ */
+function emit(obj: unknown, jsonl = false): void {
+  process.stdout.write(jsonl ? JSON.stringify(obj) + '\n' : JSON.stringify(obj, null, 2) + '\n');
 }
 
 /** Map a classification onto the failure contract. */
@@ -147,6 +160,8 @@ function failureFor(c: Classification, url: string, extraEvidence: Record<string
 }
 
 export async function runGet(url: string, flags: GetFlags, shared?: BrowserSession): Promise<number> {
+  // Bound once so no call site can forget the flag and silently emit the wrong shape.
+  const emitFlagged = (obj: unknown): void => emit(obj, flags.jsonl);
   const cfg = await loadConfig();
   const started = Date.now();
   const canonical = canonicaliseForFetch(url);
@@ -158,7 +173,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
   try {
     host = new URL(url).host;
   } catch {
-    emit(
+    emitFlagged(
       afError('USAGE_ERROR', 'Not a valid absolute URL.', { url }, {
         human: 'Pass an absolute http(s) URL.',
         agent: 'The argument was not parseable as a URL; no request was attempted.',
@@ -200,7 +215,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     /* leave as not_checked */
   }
   if (robotsVerdict.decision === 'deny' || robotsVerdict.decision === 'unknown_unreachable') {
-    emit(
+    emitFlagged(
       afError(
         'ROBOTS_DISALLOWED',
         robotsVerdict.decision === 'deny'
@@ -229,7 +244,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
   const limiter = new HostLimiter(join(cfg.cacheDir, 'limiter'), policy);
   const slot = await limiter.acquire(host, Math.min(deadline, 10_000), deadline + 5000);
   if (!slot.ok) {
-    emit(
+    emitFlagged(
       afError(
         'RATE_LIMITED',
         `Local rate limiter refused (${slot.reason}).`,
@@ -257,7 +272,18 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     }
 
     const maxStage: StageClass = flags.stage === 'auto' ? 'stealth' : (flags.stage as StageClass);
-    const exitPool = new ExitPool(cfg.proxy.pool.length > 0 ? cfg.proxy.pool : flags.proxy ? [flags.proxy] : []);
+    // Resolved ONCE per invocation. `auto` consults the local proxy kernel here; before
+    // this existed, `auto` was the default and did nothing at all — see acquire/localproxy.ts.
+    const resolvedProxy = await resolveProxy({
+      mode: cfg.proxy.mode,
+      mixedPort: cfg.proxy.mixedPort,
+      explicit: flags.proxy,
+    });
+    // The POOL still wins over a single exit: it is the only thing that makes the identity
+    // axis wider than one cell, and rotating is what a challenge actually responds to.
+    const exitPool = new ExitPool(
+      cfg.proxy.pool.length > 0 ? cfg.proxy.pool : resolvedProxy.url ? [resolvedProxy.url] : [],
+    );
     const ladder = new LadderMemory(join(cfg.cacheDir, 'ladder'));
 
     // ---- cache ----------------------------------------------------------
@@ -395,7 +421,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
 
     const fail = failureFor(cls, url, commonEvidence);
     if (fail || !outcome) {
-      emit(
+      emitFlagged(
         fail ??
           afError('EXTRACTION_EMPTY', 'No extractor produced content.', commonEvidence, {
             human: 'Inspect the page.',
@@ -472,7 +498,15 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
         identity_axis: identityAxis,
         ladder_start: ladderStart,
         exit_pool_size: exitPool.size(),
-        proxy: { mode: flags.proxy ? 'passive' : cfg.proxy.mode, node: null },
+        // Reports what HAPPENED, not what was configured. The previous form echoed the
+        // configured mode, so `auto` was reported identically whether a kernel was found
+        // or the request went out direct.
+        proxy: {
+          mode: resolvedProxy.mode,
+          node: resolvedProxy.url,
+          detail: resolvedProxy.detail,
+          pool_size: exitPool.size(),
+        },
         cache: { hit: cachedHtml !== null, cached_at: cachedAt, age_seconds: cacheAge },
         robots: { decision: robotsVerdict.decision, source: robotsVerdict.source },
         extractor: outcome.strategy,
@@ -524,7 +558,15 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       },
     };
 
-    process.stdout.write(flags.json ? JSON.stringify(res, null, 2) + '\n' : renderMarkdown(res));
+    // --jsonl implies --json: asking for line-delimited json and getting markdown would
+    // be a silent contradiction.
+    process.stdout.write(
+      flags.jsonl
+        ? JSON.stringify(res) + '\n'
+        : flags.json
+          ? JSON.stringify(res, null, 2) + '\n'
+          : renderMarkdown(res),
+    );
     // by design: SOFT_DEGRADED is success-with-warning — the payload IS on stdout,
     // so a caller can use the partial article while knowing it is partial.
     return res.degraded ? EXIT.SOFT_DEGRADED : EXIT.OK;
