@@ -12,7 +12,7 @@ import { runSearch, type SearchFlags } from './cli/search.js';
 import { runAdaptorLs, runAdaptorTest } from './cli/adaptor.js';
 import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
 import { runDoctor } from './cli/doctor.js';
-import { runCache } from './cli/cache.js';
+import { runCache, runCacheSetPath } from './cli/cache.js';
 import { EXIT } from './contract/errors.js';
 
 const USAGE = `af — AI-first data acquisition
@@ -24,7 +24,7 @@ Usage:
   af sessions ls [--json] | rm <id>
   af adaptor ls [--json|--markdown]
   af adaptor test <@label> [query] [--json]
-  af cache path | gc
+  af cache path | set-path <dir> [--move] | gc
   af doctor [--json]
   af --help | --version
 
@@ -155,7 +155,12 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'cache') {
     const sub = rest[0];
     if (sub === 'path' || sub === 'gc') return runCache(sub, rest.includes('--json'));
-    return fail('cache takes: path | gc');
+    if (sub === 'set-path') {
+      const dir = rest[1];
+      if (!dir) return fail('cache set-path requires a <dir>');
+      return runCacheSetPath(dir, rest.includes('--move'), rest.includes('--json'));
+    }
+    return fail('cache takes: path | set-path <dir> [--move] | gc');
   }
 
   if (cmd === 'doctor') {

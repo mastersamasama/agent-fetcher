@@ -16,6 +16,7 @@ import { chromium } from 'patchright';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { browserAvailability, findChrome, loginProfileDir } from '../acquire/browser.js';
+import { waitForGate, captureState } from '../acquire/handoff.js';
 import { SessionVault, sessionIdFor, type StoredCookie, type StoredSession } from '../store/sessions.js';
 import { EXIT, afError } from '../contract/errors.js';
 import { loadConfig } from '../config.js';
@@ -75,8 +76,10 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
   await mkdir(profile, { recursive: true });
   const exe = await findChrome();
 
-  process.stderr.write(`af: opening Chrome for ${host}. Sign in, then return here.\n`);
-  process.stderr.write(`af: waiting up to ${flags.waitSeconds}s; close the window when done.\n`);
+  // Exactly one instruction. af detects completion itself, so telling the person to come
+  // back, close the window, or press a key would be asking for work it does not need.
+  process.stderr.write(`af: opening Chrome for ${host}. Sign in or clear the challenge — that is all.\n`);
+  process.stderr.write(`af: af closes the window and saves the session by itself (up to ${flags.waitSeconds}s).\n`);
 
   const ctx = await chromium.launchPersistentContext(profile, {
     channel: 'chrome',
@@ -92,21 +95,28 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {});
     ua = await page.evaluate(() => navigator.userAgent).catch(() => null);
 
-    // Finish when the human closes the window, or when the budget runs out.
-    const closed = new Promise<void>((resolve) => ctx.once('close', () => resolve()));
-    const timeout = new Promise<void>((resolve) => setTimeout(resolve, flags.waitSeconds * 1000));
-    await Promise.race([closed, timeout]);
+    // Watch the page instead of waiting for the person to tell us they finished. The
+    // human's whole job is to sign in or clear the challenge; anything beyond that is
+    // this tool making its own bookkeeping someone else's problem. See handoff.ts.
+    const outcome = await waitForGate(ctx, page, {
+      timeoutMs: flags.waitSeconds * 1000,
+      onProgress: (m) => process.stderr.write(`af: ${m}\n`),
+    });
 
-    const raw = await ctx.cookies().catch(() => []);
-    const cookies: StoredCookie[] = raw.map((c) => ({
-      name: c.name,
-      value: c.value,
-      domain: c.domain,
-      path: c.path,
-      ...(typeof c.expires === 'number' ? { expires: c.expires } : {}),
-      ...(typeof c.httpOnly === 'boolean' ? { httpOnly: c.httpOnly } : {}),
-      ...(typeof c.secure === 'boolean' ? { secure: c.secure } : {}),
-    }));
+    if (outcome.reason === 'no_gate_present') {
+      process.stderr.write('af: this page is not asking for a sign-in or a challenge.\n');
+    } else if (outcome.cleared) {
+      process.stderr.write(`af: ${outcome.gate} cleared in ${Math.round(outcome.elapsedMs / 1000)}s — closing.\n`);
+    }
+
+    // Captured BEFORE the window closes: cookies must come from the live context (Chrome
+    // 127+ App-Bound Encryption makes the on-disk store unreadable) and localStorage can
+    // only be read from a page that still exists.
+    const state =
+      outcome.reason === 'window_closed'
+        ? { cookies: [] as StoredCookie[], origins: [] }
+        : await captureState(ctx, page);
+    const cookies: StoredCookie[] = state.cookies;
 
     const vault = new SessionVault(join(cfg.cacheDir, 'sessions'));
     const session: StoredSession = {
@@ -117,7 +127,36 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
       created_with_exit: cfg.proxy.url ?? null,
       origin_user_agent: ua,
       cookies,
+      ...(state.origins.length > 0 ? { origins: state.origins } : {}),
+      cleared_gate: outcome.cleared ? outcome.gate : null,
     };
+
+    // Saving an empty jar would overwrite a working session with nothing — the one way
+    // this command can leave the user worse off than not running it.
+    if (cookies.length === 0) {
+      process.stdout.write(
+        JSON.stringify(
+          afError(
+            'SESSION_NOT_ESTABLISHED',
+            outcome.reason === 'window_closed'
+              ? 'The window closed before anything could be captured.'
+              : 'No cookies were set, so there is no session to store.',
+            { gate: outcome.gate, reason: outcome.reason, elapsed_ms: outcome.elapsedMs, polls: outcome.polls },
+            {
+              human:
+                outcome.reason === 'window_closed'
+                  ? 'Run it again and leave the window open — af closes it itself once you are signed in.'
+                  : 'Check that the sign-in actually completed, then run it again.',
+              agent: 'No session was stored. The previously stored session, if any, is untouched.',
+            },
+          ),
+          null,
+          2,
+        ) + '\n',
+      );
+      return EXIT.SESSION_NOT_ESTABLISHED;
+    }
+
     const saved = await vault.save(session);
 
     process.stdout.write(
@@ -128,6 +167,11 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
           session_id: saved.id,
           host,
           cookie_count: cookies.length,
+          /** Named separately because only the browser stage can replay it. */
+          local_storage_keys: state.origins.reduce((n, o) => n + o.localStorage.length, 0),
+          cleared_gate: session.cleared_gate,
+          detected_by: outcome.reason,
+          waited_seconds: Math.round(outcome.elapsedMs / 1000),
           protection: saved.protection,
           // Said plainly rather than implied: on a non-Windows host this is file
           // permissions, not encryption.

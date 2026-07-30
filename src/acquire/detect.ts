@@ -23,6 +23,18 @@ export type Classification =
   | { kind: 'challenge'; vendor: string; evidence: string[] }
   | { kind: 'soft_degraded'; detectors: string[] }
   | { kind: 'auth_required'; detectors: string[] }
+  /**
+   * The served HTML has no article because the article is assembled by JavaScript.
+   *
+   * by design: a kind of its OWN rather than folded into auth_required, which is where
+   * it landed before. Measured on discuss.pytorch.org — a public thread, 229 KB of HTML,
+   * 549 chars of text — the login form Discourse ships on every page conjoined with the
+   * thin body to produce auth_required, so af told the user to sign in to read something
+   * that needs no account, and `escalate: false` meant the browser stage that would have
+   * rendered it never ran. The remedies are opposite: one needs a person, this needs a
+   * capability.
+   */
+  | { kind: 'client_rendered'; detectors: string[] }
   | { kind: 'empty' };
 
 export interface ClassifyInput {
@@ -174,6 +186,32 @@ export function detectAuthWall(input: ClassifyInput): string[] {
   return found;
 }
 
+/**
+ * Markers that the body is assembled client-side.
+ *
+ * by design: the framework hydration payloads are checked, not just an empty mount
+ * point. A bare `<div id="root">` also appears in plenty of server-rendered pages, while
+ * a `__NEXT_DATA__` / `data-preloaded` blob beside a thin body is close to proof: the
+ * page shipped its content as data for a script to render.
+ */
+export function detectClientRendered(input: ClassifyInput): string[] {
+  const html = input.rawHtml;
+  const found: string[] = [];
+  if (/__NEXT_DATA__|__NUXT__|__remixContext|window\.__INITIAL_STATE__/i.test(html)) found.push('framework_hydration_payload');
+  if (/data-preloaded|data-discourse-setup|<meta[^>]+name=["']discourse/i.test(html)) found.push('discourse_preload');
+  if (/<noscript>[^<]*(?:enable|turn on)[^<]*javascript/i.test(html)) found.push('noscript_requires_js');
+  if (/<div[^>]+(?:id|class)=["'](?:root|app|__next|q-app)["'][^>]*>\s*<\/div>/i.test(html)) found.push('empty_mount_point');
+  // A large document that yields almost no text has spent its bytes on script and data.
+  if (html.length >= 50_000 && input.extractedText.length < ARTICLE_FLOOR_CHARS) found.push('large_html_thin_text');
+  return found;
+}
+
+/**
+ * Auth detectors that only fire in CONJUNCTION with a thin body, and so cannot tell a
+ * login wall from a page whose body has not been rendered yet.
+ */
+const THIN_BODY_CONJOINED = new Set(['password_field_and_thin_body', 'login_form_action']);
+
 export function classify(input: ClassifyInput): Classification {
   // 0. A 2xx that yielded a substantial body is a success. Run soft-degrade over it
   //    (the body can be real and still be truncated) but never call it blocked.
@@ -190,7 +228,22 @@ export function classify(input: ClassifyInput): Classification {
   if (substantial) return { kind: 'ok' };
 
   const auth = detectAuthWall(input);
-  if (auth.length > 0) return { kind: 'auth_required', detectors: auth };
+  if (auth.length > 0) {
+    // Only the ambiguous detectors fired, and the page looks client-rendered: the
+    // evidence is equally consistent with "not rendered yet", and that reading is the
+    // one with a cheap automated remedy. Sending a person to sign in to a public page
+    // is the more expensive mistake, so it requires unambiguous evidence.
+    const ambiguousOnly = auth.every((d) => THIN_BODY_CONJOINED.has(d));
+    const cr = detectClientRendered(input);
+    if (ambiguousOnly && cr.length > 0) return { kind: 'client_rendered', detectors: cr };
+    return { kind: 'auth_required', detectors: auth };
+  }
+
+  // No auth signals at all, but a large document with no text: still worth a browser.
+  const crOnly = detectClientRendered(input);
+  if (crOnly.length > 0 && input.extractedText.length < ARTICLE_FLOOR_CHARS) {
+    return { kind: 'client_rendered', detectors: crOnly };
+  }
 
   if (input.extractedText.trim().length === 0) return { kind: 'empty' };
   return { kind: 'ok' };
@@ -221,6 +274,10 @@ export function escalationAdvice(
       return { escalate: true, axis: 'transport', reason: `soft_degraded:${c.detectors.join('+')}` };
     case 'auth_required':
       return { escalate: false, axis: null, reason: 'needs_session_not_capability' };
+    case 'client_rendered':
+      // Transport, not identity: rendering is a missing capability and rotating exits
+      // cannot supply it.
+      return { escalate: true, axis: 'transport', reason: `client_rendered:${c.detectors.join('+')}` };
     case 'ok':
       return uncapturableFigures > 0
         ? { escalate: true, axis: 'transport', reason: 'uncapturable_figures_present' }

@@ -18,6 +18,14 @@ export const EXIT = {
   SOFT_DEGRADED: 19,
   TIMEOUT: 20,
   NETWORK: 21,
+  /**
+   * `af login` ran but stored nothing.
+   *
+   * by design: distinct from AUTH_REQUIRED. That one means "a session would help";
+   * this one means "the human already tried and it did not take", so an agent that
+   * conflated them would send the user back to do the same thing again.
+   */
+  SESSION_NOT_ESTABLISHED: 22,
 } as const;
 
 export type ExitName = keyof typeof EXIT;
@@ -45,6 +53,7 @@ export const RETRYABILITY: Record<ExitName, Retryability> = {
   SOFT_DEGRADED: 'never',
   TIMEOUT: 'with_backoff',
   NETWORK: 'with_backoff',
+  SESSION_NOT_ESTABLISHED: 'never',
 };
 
 /**

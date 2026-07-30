@@ -37,6 +37,14 @@ export interface TransportResult {
   isAccessibleForFree: boolean | null;
   error: string | null;
   hint: string | null;
+  /**
+   * True when `rawHtml` came from the salvage request rather than the original response.
+   *
+   * by design: reported rather than hidden. The body is real, but it cost a second
+   * request to the same host — which matters to a caller reasoning about rate limits —
+   * and it was fetched WITHOUT upstream's extraction, so `content` is still empty for it.
+   */
+  rawHtmlSalvaged: boolean;
 }
 
 function workerPath(): string {
@@ -60,6 +68,7 @@ const EMPTY: TransportResult = {
   isAccessibleForFree: null,
   error: 'transport_unavailable',
   hint: null,
+  rawHtmlSalvaged: false,
 };
 
 export async function transportFetch(req: WorkerRequest): Promise<TransportResult> {
@@ -110,7 +119,8 @@ export async function transportFetch(req: WorkerRequest): Promise<TransportResul
     success: Boolean(r.success),
     url: r.url ?? req.url,
     statusCode: r.statusCode ?? null,
-    rawHtml: r.rawHtml ?? null,
+    // The salvaged body only ever FILLS a gap; it never overwrites what upstream kept.
+    rawHtml: r.rawHtml ?? parsed.salvagedHtml ?? null,
     content: r.content ?? null,
     extractionMethod: r.extractionMethod ?? null,
     title: r.title ?? null,
@@ -122,5 +132,6 @@ export async function transportFetch(req: WorkerRequest): Promise<TransportResul
     isAccessibleForFree: r.isAccessibleForFree ?? null,
     error: r.error ?? null,
     hint: r.hint ?? null,
+    rawHtmlSalvaged: Boolean(parsed.salvagedHtml) && !r.rawHtml,
   };
 }

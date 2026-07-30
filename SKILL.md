@@ -73,9 +73,9 @@ does not.
 | 3 | Config error | Report to the user; a setting or adaptor is wrong. |
 | 10 | Not found | Accept it. The URL is wrong or gone. Do not retry. |
 | 11 | Blocked (anti-bot challenge) | **Do not** run `af login` — challenges are independent of login state. Report that the site is challenge-protected and move on, or try a different source. |
-| 12 | Auth required | Stop. Tell the user a human must run `af login <url> --i-am-a-human`, then retry with `--session`. Never summarise the body — there is none. |
+| 12 | Auth required | Stop. Tell the user a human must run `af login <url> --i-am-a-human`, then retry with `--session`. Never summarise the body — there is none. Tell them it takes ONE action: sign in, and af closes the window and saves the session itself. |
 | 13 | Rate limited | Wait `evidence.retry_after` seconds. `attempts_made` tells you what has already been spent. |
-| 14 | Extraction empty | The article was not in the served HTML. Retry once with `--stage auto` if you pinned `http`; otherwise report it. |
+| 14 | Extraction empty | The article was not in the served HTML. Retry once with `--stage auto` if you pinned `http`; otherwise report it. **If `evidence.detectors` is present, the page is client-rendered — this is a CAPABILITY gap, so do NOT run `af login` and do NOT tell the user credentials are needed. The page may well be public.** |
 | 15 | Dependency down | Run `af doctor`, report the remediation string to the user. Do not retry. |
 | 16 | Robots disallowed | The site's machine-readable policy forbids it. Report it. Do not pass `--ignore-robots` on your own initiative. |
 | 17 | Human required | A person must run the command. Report and stop. |
@@ -83,6 +83,7 @@ does not.
 | 19 | **Soft degraded — content IS on stdout** | Use it, and say so when you cite it: the article is probably truncated (paywall or server-side cut). `degradation.detectors` says which signal fired. Do not treat absence of this code as proof of completeness. |
 | 20 | Timeout | Retry once with a longer `--deadline`. Back off if it recurs. |
 | 21 | Network | Transport failure, not a site decision. Back off and retry. |
+| 22 | Session not established | `af login` ran but stored nothing. **Distinct from 12**: the human already tried. Report what `evidence.reason` says (`window_closed` means they closed the window early) rather than sending them to do the same thing again. Any previously stored session is untouched. |
 
 `retryable` is on every failure object and says which of these applies, so you do not
 have to memorise the table.
@@ -95,6 +96,31 @@ have to memorise the table.
 - **Never add `--ignore-robots` or bypass a challenge on your own judgement.** Those
   require an authorisation call about content access that you are not in a position
   to make.
+
+## Before you ask a person for anything
+
+A handoff costs a human's attention, which is the most expensive thing this tool spends —
+far above a retry, an exit rotation, or even a 40-120s stealth attempt. So:
+
+- **Exhaust the automated path first.** Codes 11 and 14 are not requests for a person. A
+  challenge is dominated by exit reputation, and a client-rendered page needs a browser;
+  neither is fixed by a login. `af get` already walks the ladder before it reports either.
+- **When you do involve a person, tell them it is ONE action.** They sign in or clear the
+  challenge, and that is the end of their involvement — af watches the page and closes the
+  window itself. Do not tell them to come back to the terminal, close the window, or press
+  a key; asking for that is what makes a 20-second task feel like a chore.
+- **It is asked once.** The session is stored (encrypted with DPAPI on Windows), and it
+  captures localStorage as well as cookies, so a token-based login survives too. Retry
+  with `--session <id>`; do not send the user back through it because the first fetch
+  after a login still failed for an unrelated reason.
+
+## Setting where af keeps its data
+
+`af cache path` reports every location. `af cache set-path <dir> [--move]` changes the
+root and persists it to config.json, so it applies to every later invocation rather than
+only the shell that set it. `--move` carries existing content over, including across
+drives. Stored logins live in `sessions/` and are the one thing there that a refetch
+cannot rebuild.
 
 ## Registered source labels
 

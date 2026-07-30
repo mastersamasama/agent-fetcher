@@ -39,6 +39,21 @@ export interface StoredSession {
   /** The UA Chrome sent during login. Reusing the session under a different UA is a signal. */
   origin_user_agent: string | null;
   cookies: StoredCookie[];
+  /**
+   * localStorage per origin.
+   *
+   * by design: OPTIONAL, and the schema version stays 1. The field is purely additive, so
+   * a vault file written before it existed still loads — it simply has no origins, which
+   * is exactly what was true when it was written. Bumping the version would have
+   * invalidated every stored login to record that we now save more.
+   *
+   * Only the BROWSER stage can use this; the HTTP stage has no localStorage to put it in.
+   * It is stored anyway because a site holding its token there is logged out at the
+   * browser stage without it — see handoff.ts captureState.
+   */
+  origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+  /** Which gate the human cleared, when this session came from a handoff. */
+  cleared_gate?: 'auth' | 'challenge' | null;
 }
 
 export type Protection = 'dpapi' | 'file_permissions_only';

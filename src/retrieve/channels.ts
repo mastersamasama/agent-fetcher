@@ -78,31 +78,40 @@ export async function probeSearxng(baseUrl: string | null, timeoutMs = 8000): Pr
       remediation: 'Start the SearXNG container and confirm the port.',
     };
   }
-  if (asBrowser.status === 200) {
-    try {
-      JSON.parse(asBrowser.body.startsWith('{') ? asBrowser.body + (asBrowser.body.endsWith('}') ? '' : '}') : '{}');
-    } catch {
-      /* body was truncated for the probe; a 200 is enough */
-    }
-    return { ok: true, failure: null, detail: 'json format enabled', remediation: null };
-  }
-
   const asDefault = await attempt(null);
+
+  if (asBrowser.status === 200) {
+    // Usable. Still worth saying whether a generic client would be refused, because an
+    // operator testing with curl will otherwise conclude the instance is broken while
+    // af works fine — af sends a browser-like user agent for exactly this reason.
+    const genericRefused = asDefault !== null && asDefault.status === 403;
+    return {
+      ok: true,
+      failure: null,
+      detail: genericRefused
+        ? 'json format enabled; botdetection refuses generic clients, so curl will 403 where af does not'
+        : 'json format enabled',
+      remediation: null,
+    };
+  }
   if (asBrowser.status === 403 && asDefault?.status === 403) {
-    // Both refused: the format itself is disabled.
+    // Both refused. Either json is absent from search.formats or the limiter is
+    // rejecting everything; the former is far more common and is checked first.
     return {
       ok: false,
       failure: 'formats_disabled',
-      detail: `403 for both browser and default user agents`,
+      detail: '403 for both browser and default user agents',
       remediation: "Add 'json' to search.formats in settings.yml, then restart SearXNG.",
     };
   }
   if (asBrowser.status === 403) {
+    // Only the browser-like client is refused, which is the inverse of the usual
+    // pattern — a hardened instance or a proxy filtering on user agent.
     return {
       ok: false,
       failure: 'botdetection_blocked',
-      detail: '403 with a browser user agent only',
-      remediation: 'SearXNG bot detection refused the request; set AF_SEARXNG_UA or relax limiter/botdetection.',
+      detail: '403 for the browser user agent while a generic client was not refused',
+      remediation: 'The instance refuses our user agent specifically; override it with AF_SEARXNG_UA.',
     };
   }
   return {

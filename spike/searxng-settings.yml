@@ -1,0 +1,18 @@
+# Minimal SearXNG settings used only to VERIFY af's searxng code path.
+#
+# by design: `formats` includes json explicitly. The image ships with json DISABLED,
+# which is the first of the two traps af's doctor probe distinguishes — without this
+# line the API answers 403 while a reachability ping reports the instance healthy.
+use_default_settings: true
+
+server:
+  secret_key: "af-verification-only-not-a-secret"
+  # Disabled so a verification run is not throttled by SearXNG's own limiter, which
+  # would look identical to the botdetection 403 from the outside.
+  limiter: false
+  public_instance: false
+
+search:
+  formats:
+    - html
+    - json

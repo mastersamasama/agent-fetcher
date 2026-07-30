@@ -120,6 +120,17 @@ function failureFor(c: Classification, url: string, extraEvidence: Record<string
             'The body was NOT returned because it is a login page. A human must establish a session before this URL can be fetched. Retrying without one produces the same result.',
         },
       );
+    case 'client_rendered':
+      return afError(
+        'EXTRACTION_EMPTY',
+        'The served HTML assembles its body with JavaScript, so no article was present to extract.',
+        { detectors: c.detectors, ...extraEvidence },
+        {
+          human: 'Retry with a browser-capable stage; this page is not asking you to sign in.',
+          agent:
+            'This is a CAPABILITY gap, not an access one. Do NOT call af login and do NOT report this as requiring credentials — the page may well be public. Retry once with the browser stage permitted; if that also yields no body, the ladder is exhausted.',
+        },
+      );
     case 'empty':
       return afError('EXTRACTION_EMPTY', 'No extractor recovered an article body.', extraEvidence, {
         human: 'Inspect the page; it is probably client-rendered.',

@@ -35,6 +35,58 @@ export interface WorkerResponse {
   /** Present when the transport itself threw rather than returning a result. */
   threw?: string;
   result?: FetchResult;
+  /**
+   * Body recovered by the salvage request below. Kept separate from `result` so the
+   * parent can tell a body the extractor accepted from one it never saw.
+   */
+  salvagedHtml?: string;
+}
+
+/**
+ * Recover the response body on a non-2xx.
+ *
+ * WHY: measured against Cloudflare's managed-challenge demo — upstream's validator
+ * rejects any status outside 200-299 BEFORE reading the body, and `failResult` carries
+ * only a status code, so `rawHtml` arrives EMPTY on exactly the responses whose body
+ * decides what to do next. A 403 challenge interstitial and a 403 hard block are
+ * indistinguishable without it, and af's whole challenge classification reads the body.
+ * There is no upstream option to keep it.
+ *
+ * Cost, stated plainly: this is a SECOND request, so a blocked host is hit twice. That
+ * is bounded — only on a non-2xx, and only when the caller asked for the raw body — and
+ * it is the cheaper branch: the alternative is escalating blind to a browser stage that
+ * measured 40-120 seconds and a visible window.
+ *
+ * by design: the preset comes from upstream's own `resolvePreset`, so the salvage
+ * request carries the SAME TLS fingerprint as the request that was refused. A different
+ * fingerprint would sometimes get a different page and make the classification a lie.
+ */
+async function salvageBody(req: WorkerRequest): Promise<string> {
+  const { resolvePreset } = await import('@teng-lin/agent-fetch');
+  const httpcloak = (await import('httpcloak')).default as {
+    Session: new (o: Record<string, unknown>) => {
+      get: (u: string, o?: Record<string, unknown>) => Promise<{ text: string }>;
+      close: () => void;
+    };
+  };
+  const session = new httpcloak.Session({
+    preset: req.preset ?? resolvePreset(req.url),
+    ...(req.proxy ? { proxy: req.proxy } : {}),
+    // httpcloak counts seconds; the rest of this codebase counts milliseconds.
+    timeout: Math.max(1, Math.ceil(req.timeout / 1000)),
+  });
+  try {
+    const res = await session.get(req.url, {
+      ...(req.cookies && Object.keys(req.cookies).length ? { cookies: req.cookies } : {}),
+    });
+    return res.text ?? '';
+  } finally {
+    try {
+      session.close();
+    } catch {
+      /* teardown of the native session is best-effort, as everywhere else here */
+    }
+  }
 }
 
 async function main(): Promise<void> {
@@ -60,7 +112,15 @@ async function main(): Promise<void> {
       ...(req.proxy ? { proxy: req.proxy } : {}),
       ...(req.cookies && Object.keys(req.cookies).length ? { cookies: req.cookies } : {}),
     });
-    process.stdout.write(JSON.stringify({ ok: true, result } satisfies WorkerResponse));
+    // Salvage only when the body is both MISSING and WANTED — see salvageBody.
+    let salvagedHtml: string | undefined;
+    const status = result.statusCode ?? 0;
+    if (req.includeRawHtml && !result.rawHtml && status !== 0 && (status < 200 || status >= 300)) {
+      salvagedHtml = await salvageBody(req).catch(() => undefined);
+    }
+    process.stdout.write(
+      JSON.stringify({ ok: true, result, ...(salvagedHtml ? { salvagedHtml } : {}) } satisfies WorkerResponse),
+    );
     // Politeness only: it does not prevent the teardown crash, and the parent does
     // not depend on this process exiting cleanly.
     await closeAllSessions().catch(() => {});

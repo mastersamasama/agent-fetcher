@@ -131,9 +131,15 @@ export async function stealthFetch(url: string, opts: StealthFetchOptions): Prom
   try {
     browser = await Camoufox({
       headless: false,
-      // Interacting with a cross-origin challenge frame requires this; without it the
-      // frame is unreachable regardless of how good the fingerprint is.
-      disable_coop: true,
+      // by design: COOP handling is left ON by default.
+      //
+      // Disabling it is what would make a cross-origin challenge frame reachable — but
+      // the widget inside that frame sits in a CLOSED shadow root that this driver
+      // cannot pierce anyway, so the capability was never actually gained. Meanwhile
+      // camoufox warns on startup that disabling COOP is itself detectable by
+      // sophisticated WAFs. Paying a detection signal for a capability we do not get is
+      // a pure loss, so it is opt-in for anyone who wants to experiment.
+      ...(process.env['AF_CAMOUFOX_DISABLE_COOP'] === '1' ? { disable_coop: true, i_know_what_im_doing: true } : {}),
       humanize: true,
       ...(opts.region && REGION_LOCALE[opts.region.toUpperCase()]
         ? { locale: REGION_LOCALE[opts.region.toUpperCase()] }
@@ -154,16 +160,26 @@ export async function stealthFetch(url: string, opts: StealthFetchOptions): Prom
     const res = await page.goto(url, { timeout: opts.timeoutMs, waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(Math.min(4000, Math.max(1000, Math.floor(opts.timeoutMs / 10))));
 
-    // Report whether a challenge widget was present, so the failure message can name
-    // the exit reputation instead of implying the fingerprint was the problem.
+    const html = await page.content();
+
+    // Report whether this was a challenge, so the failure names exit reputation rather
+    // than implying the fingerprint was at fault.
+    //
+    // by design: the response BODY is checked as well as the widget iframe. Measured
+    // against Cloudflare's managed-challenge demo: it answers 403 with a 27 KB
+    // interstitial and no Turnstile iframe at all, so an iframe-only check reported
+    // challengeSeen=false on a page that was nothing but a challenge.
     let challengeSeen = false;
     try {
       challengeSeen = (await page.locator('iframe[src*="challenges.cloudflare.com"]').count()) > 0;
     } catch {
       /* locator unsupported on this build */
     }
-
-    const html = await page.content();
+    if (!challengeSeen) {
+      const status = res?.status() ?? 0;
+      const marker = /\/cdn-cgi\/challenge-platform\/|cf_chl_opt|__cf_chl_|Just a moment|Checking your browser/i;
+      challengeSeen = (status === 403 || status === 503) && marker.test(html.slice(0, 20000));
+    }
     const ua = await page.evaluate(() => navigator.userAgent).catch(() => null);
     return {
       ok: true,

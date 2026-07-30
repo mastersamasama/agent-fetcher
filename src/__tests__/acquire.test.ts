@@ -382,7 +382,64 @@ describe('classification precedence', () => {
   });
 
   it('reports empty only when nothing was recovered and nothing else fired', () => {
-    expect(classify(inp({ status: 200, rawHtml: '<div id="root"></div>', extractedText: '' })).kind).toBe('empty');
+    // The fixture used to be `<div id="root"></div>`, which is an SPA mount point and is
+    // now reported as client_rendered — strictly more informative. `empty` is reserved
+    // for a body that yielded nothing AND offered no explanation why.
+    expect(classify(inp({ status: 200, rawHtml: '<html><body></body></html>', extractedText: '' })).kind).toBe('empty');
+  });
+});
+
+describe('client_rendered vs auth_required', () => {
+  // The distinction this suite protects: one costs a person's time, the other costs a
+  // browser launch. Measured on discuss.pytorch.org, af chose the expensive one.
+  const discourseish = (bodyLen: number): string =>
+    `<html><head><meta name="discourse_theme_id" content="2"></head><body>` +
+    `<form action="/login"><input type="password" name="p"></form>` +
+    `<div data-preloaded='{"topic":1}'></div>${'<span>x</span>'.repeat(bodyLen)}</body></html>`;
+
+  it('does not send a person to sign in to a public client-rendered page', () => {
+    const c = classify(inp({ status: 200, rawHtml: discourseish(4000), extractedText: 'short intro line' }));
+    expect(c.kind).toBe('client_rendered');
+    if (c.kind === 'client_rendered') {
+      expect(c.detectors).toContain('discourse_preload');
+      expect(c.detectors).toContain('large_html_thin_text');
+    }
+  });
+
+  it('routes it to the transport axis, because rotating exits cannot render javascript', () => {
+    const c = classify(inp({ status: 200, rawHtml: discourseish(4000), extractedText: 'short' }));
+    const adv = escalationAdvice(c, 0);
+    expect(adv.escalate).toBe(true);
+    expect(adv.axis).toBe('transport');
+  });
+
+  it('still reports auth_required on UNAMBIGUOUS login evidence', () => {
+    // canonical_points_to_login does not depend on body thickness, so a client-rendering
+    // marker must not be able to talk it down.
+    const html =
+      `<html><head><link rel="canonical" href="https://x.test/login">` +
+      `<script>window.__INITIAL_STATE__={}</script></head>` +
+      `<body><input type="password"></body></html>`;
+    const c = classify(inp({ status: 200, rawHtml: html, extractedText: '' }));
+    expect(c.kind).toBe('auth_required');
+  });
+
+  it('keeps reporting auth_required when there is no rendering evidence at all', () => {
+    const html = '<html><body><form action="/signin"><input type="password"></form></body></html>';
+    const c = classify(inp({ status: 200, rawHtml: html, extractedText: '' }));
+    expect(c.kind).toBe('auth_required');
+  });
+
+  it('does not call a page client_rendered once it has a real body', () => {
+    // A hydration payload is normal on server-rendered pages; only a thin body matters.
+    const c = classify(
+      inp({
+        status: 200,
+        rawHtml: `<html><body><script>window.__NEXT_DATA__={}</script>${'<p>text</p>'.repeat(500)}</body></html>`,
+        extractedText: 'A'.repeat(3000) + '.',
+      }),
+    );
+    expect(c.kind).toBe('ok');
   });
 });
 

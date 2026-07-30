@@ -21,14 +21,19 @@
 | robots（RFC 9309）+ 磁碟持久化 | ✅ 實跑 | `allow/robots.txt`；重抓延遲 12.7s → 4.5s |
 | 跨程序限速器 | ✅ 單元 | lease 回收、每 host 獨立、daily cap |
 | session-scoped cache | ✅ 單元 + 實跑 | 匿名呼叫永不命中 session 條目 |
-| 四路響應分類 | ✅ 單元 | challenge / 軟降級 / 登入牆 / 空 的優先序 |
+| 五路響應分類 | ✅ 單元 + 實跑 | challenge / 軟降級 / 登入牆 / **client_rendered** / 空 的優先序。`client_rendered` 是實跑逼出來的：discuss.pytorch.org 公開討論串（229 KB HTML、549 字）原本被判 `auth_required`，等於叫使用者去登入一個不需要帳號的頁面，而 `escalate: false` 讓真正能解決的 BROWSER 階永遠不會跑 |
 | persona + 身分軸 | ✅ 單元 + 實跑 | 兩軸皆重鑄、IP 綁定 cookie 丟棄、`identity_axis` 誠實回報 |
 | 階梯記憶 | ✅ 單元 + 實跑 | TTL、確認計數、gated stage clamp、機率探測 |
 | BROWSER 階 | ✅ 實跑 | 真 Chrome 150 headed，UA 無 `HeadlessChrome`，冷啟 8.5s |
-| STEALTH 階 | ⚠ 已實作、未驗證 | 需 `npx camoufox-js fetch`（數百 MB）；且見 §4.4 —— 它買的是引擎指紋，不是 challenge 繞過 |
+| STEALTH 階 | ✅ 實跑（附保留） | 真 Firefox 152 UA、無 headless 標記 —— **引擎指紋這項成立**。但慢（實測 46–145s）、每次隨機化 UA 中的 OS。Cloudflare managed challenge demo 回 403：**確認它沒有 Turnstile solver**，如 §4.4 所述 |
+| STEALTH 的 COOP 取捨 | ✅ 已修 | camoufox 啟動時自己警告停用 COOP 會被精密 WAF 偵測。而 widget 在 **closed shadow root** 裡本來就點不到 —— 付偵測訊號換不到能力，純虧。改為預設開啟 COOP，要實驗才用 `AF_CAMOUFOX_DISABLE_COOP=1` |
+| 人在環交接（login / captcha） | ✅ 單元 + 實跑 | 見下方「人在環」段。18 個測試，含「重導向中途空白頁不得誤判為登入成功」 |
+| 非 2xx body 救援 | ✅ 實跑 | 上游 `httpFetch` 在非 2xx 時**先拒後讀**，`rawHtml` 為空 —— challenge 分類讀的正是 body，所以它在最需要時結構性失效。實測 nopecha demo：修前 `empty`，修後救回 5963 bytes → `challenge`/cloudflare |
 | session 保管庫 + `af login` | ✅ 實跑 | DPAPI；非互動環境回 exit 17 |
-| adaptor + 檢索 + 確定性 merge | ✅ 單元 | `af search` 無 SearXNG 時 exit 15 |
-| 契約層（15 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
+| adaptor + 檢索 + 確定性 merge | ✅ 單元 | `af search` 預設 `auto` 用無鑰引擎，**不需要** SearXNG |
+| SearXNG 整合 | ✅ 協定 mock 驗證 | Docker daemon 未啟動，改用本機 mock 說真實協定，五種模式。**mock 比真實實例更強**：真實例只會走 happy path，而三種從外部看一模一樣、解法卻無關的失敗（json format 未開 / SearXNG 自身 botdetection / 上游被限速回 200+空陣列）只有可控伺服器能按需產生。這次也抓到我把 `probeSearxng` 語意寫反了 |
+| cache 路徑可設定 | ✅ 實跑 | `af cache set-path <dir> [--move]` 寫進 config.json（不是環境變數）。**跨磁碟搬遷是主要情境**：`rename()` 回 EXDEV，實測 C: → D: 全部失敗，補了 copy-then-delete |
+| 契約層（16 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
 | 批次取得（共用瀏覽器 context） | ✅ 實跑 | worst-of-batch exit code |
 | 跨程序 daemon | ❌ 刻意不做 | 見 `src/acquire/browser.ts` 的 `BrowserSession` 註解：IPC 後面持有活 session 是憑證洩漏面，批次取得以零 IPC 面拿到同樣收益 |
 | `af assets fetch`（延後下載） | ❌ 刻意不做 | `--images path` 改為同步下載；延後設計是文件中最貴管線的唯一成因（見附錄 D.3） |
@@ -38,7 +43,17 @@
 都變成 `3221226505`。整個契約在修掉之前是無效的。修法是把 transport 隔離到子程序（`src/transport/`）。
 `closeAllSessions()` / `process.exit()` / `process.reallyExit()` 全部無效，因為崩潰發生在 JS 退出路徑之後。
 
-**未驗證的**：真實 Turnstile 站、真實登入站（§9.1 的五個「待選」仍未定案）、SearXNG 實例（需自架）。
+**驗證目標已由量測定案**（`spike/pick-targets.mjs`，拿候選站跑 af 自己的分類器，只留真的展現該行為的）：
+
+| 槽位 | 目標 | 實測分類 |
+|---|---|---|
+| P1 硬登入牆 | `linkedin.com/feed` | `soft_degraded` / ends_mid_sentence（564 KB raw、936 字） |
+| P2 challenge | `nopecha.com/demo/cloudflare` | `challenge` / cloudflare（403，救援後） |
+| P4 canvas 圖表 | `plotly.com/javascript/line-charts` | `ok`，11443 字 |
+| P6 論壇（站內搜尋勝過 Google） | `discuss.pytorch.org` | `client_rendered` → axis=transport |
+| P7 軟付費牆 | **仍未定案** | 三個候選（medium 403、csdn 521、economist 無回應）全在傳輸層就失敗，量不到付費牆本身 |
+
+誠實記錄：P7 沒有交付。它需要一個能取到、且真的截斷的站，上述三個都在更前面一層就擋住了。
 
 ## §0 開工指南（新人第一天讀這節就夠）
 
@@ -312,6 +327,42 @@ v0.1 把 Turnstile 模型成「換 Camoufox 就解決」，這是錯的：
 - `af login` 是 **human-only**：SKILL.md 明訂 agent **不得**直接呼叫（它會在使用者桌面彈出真瀏覽器）
 - 非互動環境呼叫 → exit 17 `HUMAN_REQUIRED`
 - session 保管庫安全需求見 §10.2
+
+### 4.5b 人在環：什麼時候該打擾人、以及只打擾一次
+
+實作於 `src/acquire/handoff.ts`。前提：**人的注意力是這個工具花得最貴的資源** ——
+比重試、比換出口、甚至比 40–120 秒的 STEALTH 階都貴好幾個數量級。三條規則依序成立：
+
+**規則 1 — 還有自動選項時，永不開口**（`shouldHandOff`）。它回傳的是**決策**，不是提示；
+沒有任何東西在這裡跟人講話，而且 `af get` 從不呈現它 —— 取得動作不該能在別人桌面彈窗。
+優先序：套用已存在的 session → 換出口（challenge 主要看出口信譽）→ BROWSER 階 →
+（challenge 才需要）STEALTH 階 → 才是人。每一步都會回報「我改去試什麼」。
+
+**規則 2 — 只做一件事就結束**（`waitForGate`）。人登入或過驗證，就這樣。不必關視窗、
+不必切回終端、不必按鍵。**修掉的實測失敗模式正是這個**：舊設計唯一的完成訊號是視窗關閉，
+所以一個登入完就走開的人，會讓 af 乾等剩下的全部預算。
+
+*為什麼選 polling*：瀏覽器 context 是我們自己的，所以一次輪詢是對自家程序樹裡的頁面做
+本地 CDP 往返 —— 無網路請求、無限速曝險、無 bot 訊號，約 1 ms。600 ms 一次等於免費，
+而且在人最後一次點擊後一個間隔內就偵測到。替代方案在**這裡**更差（不是普遍更差）：
+CDP 事件雖免間隔，但沒有任何單一事件的意思是「人做完了」，每個候選事件後面仍得跑同一個
+判定式 —— 同樣的檢查、換個時鐘、多一個要漏的訂閱。請人按鍵最好寫、最難用，而那正是
+規則 2 要消滅的東西。**若被輪詢的東西哪天變成網路請求，這個結論就反轉** —— 這是要重跑的推理。
+
+兩個非顯而易見的判定細節，各有一個測試釘住：
+- `STABLE_POLLS = 2`（需**連續**乾淨）。登入 POST 會讓瀏覽器停在中途的空白文件，
+  單一取樣與成功無法區分 —— 只取一次就會回報一個從未發生的登入。
+- 清關 cookie（`cf_clearance` 等）直接判定成功，不等 body 穩定；但 **`__cf_bm` 刻意不算**
+  —— 它在一般流量上也會設，拿它當清關會在 challenge 還在畫面上時回報成功。
+
+**規則 3 — 狀態要收全，才問得只有一次**（`captureState`）。原本**只存 cookie**，
+兩個後果：把 token 放 localStorage 的站（任何用 bearer token 的 SPA）登入被回報成功卻靜默丟失；
+而且 `af login` 寫的是自己的 profile 目錄、BROWSER 階讀的是編號目錄，**磁碟上沒有任何東西
+接通兩者** —— 保管庫是唯一通道，而它只帶了一半的狀態。localStorage 只讀**當前 origin**
+（Playwright 的 `storageState()` 會掃遍 profile 裡每個 origin，含使用者順手逛過的無關站點）。
+
+存不到東西時回 exit 22 `SESSION_NOT_ESTABLISHED` 而**不覆寫**既有 session ——
+那是這個命令唯一能讓使用者比沒跑更糟的方式。
 
 ### 4.6 跨程序限速器（P3）
 
