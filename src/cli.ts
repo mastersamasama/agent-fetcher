@@ -12,6 +12,7 @@ import { runSearch, type SearchFlags } from './cli/search.js';
 import { runAdaptorLs, runAdaptorTest } from './cli/adaptor.js';
 import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
 import { runDoctor } from './cli/doctor.js';
+import { runCache } from './cli/cache.js';
 import { EXIT } from './contract/errors.js';
 
 const USAGE = `af — AI-first data acquisition
@@ -23,6 +24,7 @@ Usage:
   af sessions ls [--json] | rm <id>
   af adaptor ls [--json|--markdown]
   af adaptor test <@label> [query] [--json]
+  af cache path | gc
   af doctor [--json]
   af --help | --version
 
@@ -38,7 +40,8 @@ af get options:
   --max-age <s>          demand content fresher than the configured TTL
   --session <id>         attach a stored session; cache entries stay scoped to it
   --ignore-robots        explicit override; recorded in provenance
-  --stage auto|http      http pins the cheap stage; auto may open a browser
+  --stage auto|http|browser|stealth   ceiling on the transport axis
+  --allow-challenge      permit the stealth stage; a human authorisation, never inferred
 
 af search options:
   --source @label        repeatable; omit for a general web search
@@ -136,6 +139,12 @@ async function main(argv: string[]): Promise<number> {
     return fail('adaptor takes: ls | test');
   }
 
+  if (cmd === 'cache') {
+    const sub = rest[0];
+    if (sub === 'path' || sub === 'gc') return runCache(sub, rest.includes('--json'));
+    return fail('cache takes: path | gc');
+  }
+
   if (cmd === 'doctor') {
     return runDoctor(rest.includes('--json'));
   }
@@ -145,7 +154,7 @@ async function main(argv: string[]): Promise<number> {
     const url = positional[0];
     if (!url) return fail('get requires a <url>');
 
-    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, stage: 'auto' };
+    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, stage: 'auto', allowChallenge: false };
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       switch (a) {

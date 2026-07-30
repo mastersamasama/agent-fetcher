@@ -5,24 +5,27 @@
  * diagnostics. An agent parses stdout and never has to filter log noise out of it.
  *
  * Pipeline order and why:
- *   robots -> limiter -> cache -> transport -> extract -> classify -> assets -> render
- * robots comes first because a disallowed fetch must not consume a rate-limit slot;
- * the limiter comes before the cache because a cache hit still counts as a request
- * only if it reaches the network, and it does not — so a hit releases immediately.
+ *   robots -> limiter -> cache -> acquire(matrix) -> classify -> assets -> render
+ * robots first because a disallowed fetch must not consume a rate-limit slot; the
+ * limiter before the cache because a cache hit never reaches the network and releases
+ * its slot immediately.
+ *
+ * The acquisition matrix itself lives in acquire/orchestrate.ts — this file owns the
+ * contract, not the ladder.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { httpFetch } from '@teng-lin/agent-fetch';
-import { extract } from '../transform/extract.js';
 import { downloadAssets } from '../transform/download.js';
 import { countsOf, docId, type AssetManifest } from '../transform/assets.js';
 import { declaredCharset, suspectsLegacyMisdecode, mojibakeRatio } from '../transform/charset.js';
-import { classify, escalationAdvice, type Classification } from '../acquire/detect.js';
+import { acquire } from '../acquire/orchestrate.js';
+import { ExitPool } from '../acquire/persona.js';
+import { LadderMemory, type StageClass } from '../acquire/ladder.js';
 import { RobotsService, type RobotsVerdict } from '../acquire/robots.js';
 import { HostLimiter, DEFAULT_POLICY } from '../acquire/limiter.js';
-import { DocumentCache, ANONYMOUS, type StageClass } from '../store/cache.js';
+import { DocumentCache, ANONYMOUS } from '../store/cache.js';
 import { SessionVault } from '../store/sessions.js';
-import { browserFetch, browserAvailability, profileDir } from '../acquire/browser.js';
 import { EXIT, afError, type ExitName } from '../contract/errors.js';
 import {
   CONTRACT_VERSION,
@@ -33,6 +36,7 @@ import {
   type AfSuccess,
 } from '../contract/output.js';
 import { loadConfig } from '../config.js';
+import type { Classification } from '../acquire/detect.js';
 
 export interface GetFlags {
   json: boolean;
@@ -45,8 +49,10 @@ export interface GetFlags {
   maxAgeSeconds?: number | undefined;
   ignoreRobots: boolean;
   sessionId?: string | undefined;
-  /** `http` pins the cheap stage; `auto` lets the classifier escalate. */
-  stage: 'auto' | 'http';
+  /** Ceiling on the transport axis. `http` pins the cheap stage. */
+  stage: 'auto' | 'http' | 'browser' | 'stealth';
+  /** Gate for the stealth stage. Never inferred — attempting a challenge is a human call. */
+  allowChallenge: boolean;
 }
 
 /** Conservative canonicalisation for identity: never merges distinct resources. */
@@ -84,19 +90,6 @@ export function truncateAtBlock(md: string, limit: number): { text: string; drop
   return { text, dropped: md.length - text.length };
 }
 
-/** What we persist in the cache — the transport result, not the rendered output. */
-interface CachedFetch {
-  rawHtml: string;
-  finalUrl: string;
-  status: number | null;
-  title: string | null;
-  lang: string | null;
-  byline: string | null;
-  declaredWordCount: number | null;
-  extractedWordCount: number | null;
-  isAccessibleForFree: boolean | null;
-}
-
 function emit(obj: unknown): void {
   process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
 }
@@ -112,31 +105,26 @@ function failureFor(c: Classification, url: string, extraEvidence: Record<string
         {
           human: `Open ${url} in a browser to see the challenge.`,
           agent:
-            'A challenge page was served, not the article. Authentication does not resolve this — challenges are independent of login state. A browser-capable stage or a different exit IP would be required.',
+            'A challenge page was served, not the article. Authentication does not resolve this — challenges are independent of login state. Pass rate on managed challenges is dominated by exit-IP reputation rather than browser fingerprint, so a different exit is the variable that matters.',
         },
       );
     case 'auth_required':
       return afError(
         'AUTH_REQUIRED',
         'Response matches login-wall signals and carries no article body.',
-        { detectors: c.detectors, session_attempted: false, ...extraEvidence },
+        { detectors: c.detectors, ...extraEvidence },
         {
-          human: `A human must sign in first: af login ${url}`,
+          human: `A human must sign in first: af login ${url} --i-am-a-human`,
           agent:
             'The body was NOT returned because it is a login page. A human must establish a session before this URL can be fetched. Retrying without one produces the same result.',
         },
       );
     case 'empty':
-      return afError(
-        'EXTRACTION_EMPTY',
-        'Fetched successfully but no extractor recovered an article body.',
-        extraEvidence,
-        {
-          human: 'Inspect the page; it is probably client-rendered.',
-          agent:
-            'The served HTML contained no article. This is typically client-side rendering, which a browser-capable stage would resolve; exit rotation would not, because the cause is capability rather than reputation.',
-        },
-      );
+      return afError('EXTRACTION_EMPTY', 'No extractor recovered an article body.', extraEvidence, {
+        human: 'Inspect the page; it is probably client-rendered.',
+        agent:
+          'No article was present in any response obtained. If the transport axis was pinned to http, one retry with a browser-capable stage is worth attempting; otherwise the ladder is already exhausted.',
+      });
     default:
       return null;
   }
@@ -148,8 +136,7 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
   const canonical = canonicaliseForFetch(url);
   const id = docId(canonical);
   const deadline = flags.deadlineMs ?? cfg.defaults.deadlineMs;
-  const sessionId = flags.sessionId ?? ANONYMOUS;
-  const stageClass: StageClass = 'http';
+  const sessionKey = flags.sessionId ?? ANONYMOUS;
 
   let host: string;
   try {
@@ -165,9 +152,8 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
   }
 
   // ---- robots -------------------------------------------------------------
-  // by design: checked over the same transport as the page, so "disallowed" and
-  // "blocked" stay distinguishable, and always at the cheapest stage — pulling
-  // robots.txt through a stealth browser would be absurd and can itself be challenged.
+  // by design: fetched over the cheap stage with the current exit, so "disallowed"
+  // stays distinguishable from "blocked" without pulling robots.txt through a browser.
   const robots = new RobotsService(async (robotsUrl) => {
     try {
       const r = await httpFetch(robotsUrl, {
@@ -179,8 +165,15 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
     } catch {
       return null;
     }
-  });
-  let robotsVerdict: RobotsVerdict = { decision: 'not_checked', matched_rule: null, source: 'not_fetched', crawl_delay: null, group: null };
+  }, 3600, join(cfg.cacheDir, 'robots'));
+
+  let robotsVerdict: RobotsVerdict = {
+    decision: 'not_checked',
+    matched_rule: null,
+    source: 'not_fetched',
+    crawl_delay: null,
+    group: null,
+  };
   try {
     robotsVerdict = await robots.check(url, { ignore: flags.ignoreRobots });
   } catch {
@@ -231,25 +224,11 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
   }
 
   const cache = new DocumentCache(join(cfg.cacheDir, 'docs'), cfg.defaults.htmlTtlSeconds);
-  const keyParts = { canonicalUrl: canonical, sessionId, stageClass };
 
   try {
-    // ---- cache ----------------------------------------------------------
-    let cached: CachedFetch | null = null;
-    let cacheAge: number | null = null;
-    let cachedAt: string | null = null;
-    if (flags.cache === 'use') {
-      const hit = await cache.get<CachedFetch>(keyParts, flags.maxAgeSeconds);
-      if (hit) {
-        cached = hit.payload;
-        cacheAge = hit.ageSeconds;
-        cachedAt = hit.cachedAt;
-      }
-    }
-
     // ---- session --------------------------------------------------------
-    // by design: only this host's cookies are injected. Sending the whole jar would
-    // hand one site's credentials to every other site the tool touches.
+    // by design: only this host's cookies. Sending the whole jar would hand one
+    // site's credentials to every other site the tool touches.
     let sessionCookies: Record<string, string> | undefined;
     if (flags.sessionId) {
       const vault = new SessionVault(join(cfg.cacheDir, 'sessions'));
@@ -257,149 +236,123 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       if (stored) sessionCookies = SessionVault.cookiesForHost(stored, host);
     }
 
-    // ---- transport ------------------------------------------------------
-    let fetched: CachedFetch;
-    let stageUsed: StageClass = 'http';
-    const attempts: Array<{ stage: string; exit: string; result: 'ok' | 'blocked' | 'error'; reason: string | null }> = [];
-    if (cached) {
-      fetched = cached;
-    } else {
-      let fr;
-      try {
-        fr = await httpFetch(url, {
-          timeout: deadline,
-          includeRawHtml: true,
-          ...(flags.proxy ? { proxy: flags.proxy } : {}),
-          ...(sessionCookies ? { cookies: sessionCookies } : {}),
-        });
-      } catch (e) {
-        emit(
-          afError('NETWORK', 'Transport failed before any response was received.', { detail: String(e) }, {
-            human: 'Check connectivity, then retry.',
-            agent: 'No response was received. This is a transport-level failure rather than a site decision, so backing off and retrying is appropriate.',
-          }),
+    const maxStage: StageClass = flags.stage === 'auto' ? 'stealth' : (flags.stage as StageClass);
+    const exitPool = new ExitPool(cfg.proxy.pool.length > 0 ? cfg.proxy.pool : flags.proxy ? [flags.proxy] : []);
+    const ladder = new LadderMemory(join(cfg.cacheDir, 'ladder'));
+
+    // ---- cache ----------------------------------------------------------
+    // Keyed per stage class; a browser-stage body is not interchangeable with an
+    // http-stage one, and a session-scoped entry never serves an anonymous caller.
+    let cachedHtml: string | null = null;
+    let cacheAge: number | null = null;
+    let cachedAt: string | null = null;
+    let cachedStage: StageClass = 'http';
+    if (flags.cache === 'use') {
+      for (const st of ['http', 'browser', 'stealth'] as StageClass[]) {
+        const hit = await cache.get<{ html: string; finalUrl: string; status: number | null }>(
+          { canonicalUrl: canonical, sessionId: sessionKey, stageClass: st },
+          flags.maxAgeSeconds,
         );
-        return EXIT.NETWORK;
-      }
-      if (!fr.success && !fr.rawHtml) {
-        const code: ExitName =
-          fr.error === 'rate_limited'
-            ? 'RATE_LIMITED'
-            : fr.error === 'network_error'
-              ? 'NETWORK'
-              : (fr.statusCode ?? 0) === 403
-                ? 'BLOCKED'
-                : 'NOT_FOUND';
-        emit(
-          afError(
-            code,
-            `Upstream fetch did not yield a body (${fr.error ?? 'unknown'}).`,
-            { upstream_error: fr.error ?? null, status: fr.statusCode ?? null, upstream_hint: fr.hint ?? null },
-            {
-              human: `Inspect ${url} in a browser.`,
-              agent: 'The request completed but no response body was available to classify.',
-            },
-          ),
-        );
-        return EXIT[code];
-      }
-      fetched = {
-        rawHtml: fr.rawHtml ?? '',
-        finalUrl: fr.url ?? url,
-        status: fr.statusCode ?? null,
-        title: fr.title ?? null,
-        lang: fr.lang ?? null,
-        byline: fr.byline ?? null,
-        declaredWordCount: fr.declaredWordCount ?? null,
-        extractedWordCount: fr.extractedWordCount ?? null,
-        isAccessibleForFree: fr.isAccessibleForFree ?? null,
-      };
-      attempts.push({ stage: 'http', exit: 'default', result: 'ok', reason: null });
-      if (flags.cache !== 'off') await cache.set(keyParts, fetched);
-    }
-    if (cached) attempts.push({ stage: 'http', exit: 'cache', result: 'ok', reason: 'cache_hit' });
-
-    // ---- extract --------------------------------------------------------
-    const outcome = await extract(fetched.rawHtml, fetched.finalUrl);
-    const extractedText = outcome?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
-
-    // ---- charset --------------------------------------------------------
-    const cs = declaredCharset(fetched.rawHtml);
-    const misdecoded = suspectsLegacyMisdecode(cs, extractedText);
-
-    // ---- classify -------------------------------------------------------
-    const cls = classify({
-      status: fetched.status ?? 0,
-      headers: {},
-      rawHtml: fetched.rawHtml,
-      extractedText,
-      declaredWordCount: outcome?.declaredWordCount ?? fetched.declaredWordCount,
-      extractedWordCount: fetched.extractedWordCount,
-      isAccessibleForFree: outcome?.isAccessibleForFree ?? fetched.isAccessibleForFree,
-    });
-
-    let advice = escalationAdvice(cls, outcome?.uncapturableFigures ?? 0);
-    let effectiveOutcome = outcome;
-    let effectiveCls = cls;
-
-    // ---- BROWSER escalation ---------------------------------------------
-    // by design: only on the TRANSPORT axis. An empty extraction or a rendered
-    // paywall is a capability gap; rotating exits would spend the cheapest variable
-    // we have on a problem it cannot touch.
-    if (advice.escalate && advice.axis === 'transport' && flags.stage !== 'http') {
-      const unavailable = await browserAvailability();
-      if (unavailable) {
-        attempts.push({ stage: 'browser', exit: 'n/a', result: 'error', reason: unavailable.reason });
-      } else {
-        process.stderr.write(
-          'af: escalating to the browser stage — this opens a VISIBLE window and is slow.\n',
-        );
-        const b = await browserFetch(url, {
-          userDataDir: flags.sessionId ? join(cfg.cacheDir, 'profiles', 'login') : profileDir(cfg.cacheDir, 0),
-          timeoutMs: Math.max(30_000, deadline),
-          proxy: flags.proxy,
-          waitUntil: 'networkidle',
-        });
-        attempts.push({
-          stage: 'browser',
-          exit: 'default',
-          result: b.ok ? 'ok' : 'error',
-          reason: b.error,
-        });
-        if (b.ok && b.html) {
-          const bOut = await extract(b.html, b.finalUrl);
-          const bText = bOut?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
-          // Only adopt the browser result if it actually recovered more.
-          if (bOut && bText.length > extractedText.length) {
-            stageUsed = 'browser';
-            effectiveOutcome = bOut;
-            fetched = { ...fetched, rawHtml: b.html, finalUrl: b.finalUrl, status: b.status ?? fetched.status };
-            effectiveCls = classify({
-              status: b.status ?? 0,
-              headers: {},
-              rawHtml: b.html,
-              extractedText: bText,
-              declaredWordCount: bOut.declaredWordCount,
-              extractedWordCount: null,
-              isAccessibleForFree: bOut.isAccessibleForFree,
-            });
-            advice = escalationAdvice(effectiveCls, bOut.uncapturableFigures);
-          }
+        if (hit) {
+          cachedHtml = hit.payload.html;
+          cacheAge = hit.ageSeconds;
+          cachedAt = hit.cachedAt;
+          cachedStage = st;
+          break;
         }
       }
     }
 
-    const fail = failureFor(effectiveCls, url, {
-      escalation: advice,
-      charset: cs,
+    // ---- acquire --------------------------------------------------------
+    const acquired = cachedHtml
+      ? null
+      : await acquire({
+          url,
+          host,
+          deadlineMs: deadline,
+          maxStage,
+          sessionCookies,
+          cacheDir: cfg.cacheDir,
+          exitPool,
+          ladder,
+          allowChallenge: flags.allowChallenge,
+          onNotice: (m) => process.stderr.write(`af: ${m}\n`),
+        });
+
+    let rawHtml: string;
+    let finalUrl: string;
+    let status: number | null;
+    let stageUsed: StageClass;
+    let outcome;
+    let cls: Classification;
+    let attempts;
+    let identityAxis: 'available' | 'degenerate';
+    let ladderStart;
+    let observedUa: string | null;
+
+    if (cachedHtml) {
+      const { extract } = await import('../transform/extract.js');
+      const { classify } = await import('../acquire/detect.js');
+      outcome = await extract(cachedHtml, url);
+      const text = outcome?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
+      cls = classify({
+        status: 200,
+        headers: {},
+        rawHtml: cachedHtml,
+        extractedText: text,
+        declaredWordCount: outcome?.declaredWordCount ?? null,
+        extractedWordCount: null,
+        isAccessibleForFree: outcome?.isAccessibleForFree ?? null,
+      });
+      rawHtml = cachedHtml;
+      finalUrl = url;
+      status = 200;
+      stageUsed = cachedStage;
+      attempts = [{ stage: cachedStage, exit: 'cache', result: 'ok' as const, reason: 'cache_hit', persona_applied: 'none' as const, persona_id: 'cached', tookMs: 0 }];
+      identityAxis = exitPool.degenerate() ? 'degenerate' : 'available';
+      ladderStart = { stage: cachedStage, reason: 'cache_hit', clamped: false };
+      observedUa = null;
+    } else {
+      const a = acquired!;
+      rawHtml = a.rawHtml;
+      finalUrl = a.finalUrl;
+      status = a.status;
+      stageUsed = a.stageUsed;
+      outcome = a.outcome;
+      cls = a.classification;
+      attempts = a.attempts;
+      identityAxis = a.identityAxis;
+      ladderStart = a.ladderStart;
+      observedUa = a.observedUserAgent;
+      if (flags.cache !== 'off' && a.ok && rawHtml) {
+        await cache.set({ canonicalUrl: canonical, sessionId: sessionKey, stageClass: stageUsed }, {
+          html: rawHtml,
+          finalUrl,
+          status,
+        });
+      }
+    }
+
+    const extractedText = outcome?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
+    const charset = declaredCharset(rawHtml);
+    const misdecoded = suspectsLegacyMisdecode(charset, extractedText);
+
+    const commonEvidence = {
+      attempts,
+      identity_axis: identityAxis,
+      ladder_start: ladderStart,
+      charset,
       robots: robotsVerdict,
-    });
-    if (fail || !effectiveOutcome) {
+      exit_pool: exitPool.snapshot(),
+    };
+
+    const fail = failureFor(cls, url, commonEvidence);
+    if (fail || !outcome) {
       emit(
         fail ??
-          afError('EXTRACTION_EMPTY', 'No extractor produced content.', { raw_bytes: fetched.rawHtml.length }, {
+          afError('EXTRACTION_EMPTY', 'No extractor produced content.', commonEvidence, {
             human: 'Inspect the page.',
-            agent: 'Nothing extractable was present in the served HTML.',
+            agent: 'Nothing extractable was present in any response obtained.',
           }),
       );
       return EXIT[(fail?.code ?? 'EXTRACTION_EMPTY') as ExitName];
@@ -411,18 +364,16 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       schema_version: 1,
       doc_id: id,
       source_url: url,
-      final_url: fetched.finalUrl,
-      fetch_context: { referer: fetched.finalUrl, user_agent: null, proxy: flags.proxy ?? null },
-      assets: effectiveOutcome.assets,
-      counts: countsOf(effectiveOutcome.assets),
+      final_url: finalUrl,
+      fetch_context: { referer: finalUrl, user_agent: observedUa, proxy: flags.proxy ?? null },
+      assets: outcome.assets,
+      counts: countsOf(outcome.assets),
     };
 
     if (flags.images === 'path') {
-      // by design: `path` mode implies the download. Emitting file:// URIs for files
-      // that do not exist would be worse than not offering the mode at all.
       await downloadAssets(manifest, {
         outDir: assetsDir,
-        referer: fetched.finalUrl,
+        referer: finalUrl,
         maxBytes: cfg.defaults.maxAssetBytes,
         minPx: cfg.defaults.minAssetPx,
         timeoutMs: 15000,
@@ -430,7 +381,7 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       });
     }
 
-    let md = effectiveOutcome.markdown;
+    let md = outcome.markdown;
     if (flags.images === 'path') {
       for (const a of manifest.assets) {
         if (a.status === 'downloaded' && a.local_path) {
@@ -448,7 +399,7 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
     let nonce = newNonce();
     while (contentCollidesWithMarker(text, nonce)) nonce = newNonce();
 
-    const detectors = effectiveCls.kind === 'soft_degraded' ? [...effectiveCls.detectors] : [];
+    const detectors = cls.kind === 'soft_degraded' ? [...cls.detectors] : [];
     if (misdecoded) detectors.push('legacy_charset_misdecode');
 
     const manifestPath = join(assetsDir, 'assets.json');
@@ -460,42 +411,41 @@ export async function runGet(url: string, flags: GetFlags): Promise<number> {
       contract_version: CONTRACT_VERSION,
       doc_id: id,
       url,
-      final_url: fetched.finalUrl,
+      final_url: finalUrl,
       content_nonce: nonce,
       page_derived: {
-        title: sanitisePageString(effectiveOutcome.title ?? fetched.title),
-        lang: sanitisePageString(effectiveOutcome.lang ?? fetched.lang, 20),
-        byline: sanitisePageString(effectiveOutcome.byline ?? fetched.byline, 120),
+        title: sanitisePageString(outcome.title),
+        lang: sanitisePageString(outcome.lang, 20),
+        byline: sanitisePageString(outcome.byline, 120),
       },
       content_md: text,
       provenance: {
         stage_used: stageUsed,
         attempts,
+        identity_axis: identityAxis,
+        ladder_start: ladderStart,
+        exit_pool_size: exitPool.size(),
         proxy: { mode: flags.proxy ? 'passive' : cfg.proxy.mode, node: null },
-        cache: { hit: cached !== null, cached_at: cachedAt, age_seconds: cacheAge },
+        cache: { hit: cachedHtml !== null, cached_at: cachedAt, age_seconds: cacheAge },
         robots: { decision: robotsVerdict.decision, source: robotsVerdict.source },
-        extractor: effectiveOutcome.strategy,
-        extractor_selection_reason: effectiveOutcome.selection_reason,
-        extractor_candidates: effectiveOutcome.candidates,
-        charset: cs.declared,
-        charset_source: cs.source,
+        extractor: outcome.strategy,
+        extractor_selection_reason: outcome.selection_reason,
+        extractor_candidates: outcome.candidates,
+        charset: charset.declared,
+        charset_source: charset.source,
         mojibake_ratio: Number(mojibakeRatio(extractedText).toFixed(4)),
-        escalation_advice: advice,
+        observed_user_agent: observedUa,
         fetched_at: new Date(started).toISOString(),
         latency_ms: Date.now() - started,
       },
       assets: {
         manifest_path: manifestPath,
         counts: manifest.counts,
-        uncapturable_figures: effectiveOutcome.uncapturableFigures,
+        uncapturable_figures: outcome.uncapturableFigures,
       },
       degraded: detectors.length > 0,
       degradation: detectors.length
-        ? {
-            detectors,
-            declared_word_count: effectiveOutcome.declaredWordCount ?? fetched.declaredWordCount,
-            extracted_word_count: fetched.extractedWordCount,
-          }
+        ? { detectors, declared_word_count: outcome.declaredWordCount, extracted_word_count: null }
         : null,
       truncation: {
         mode: flags.full ? 'full' : flags.maxChars ? 'max_chars' : 'preview',

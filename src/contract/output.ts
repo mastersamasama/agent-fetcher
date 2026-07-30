@@ -24,7 +24,19 @@ export function newNonce(): string {
 
 export interface Provenance {
   stage_used: 'http' | 'browser' | 'stealth';
-  attempts: Array<{ stage: string; exit: string; result: 'ok' | 'blocked' | 'error'; reason: string | null }>;
+  attempts: Array<{
+    stage: string;
+    exit: string;
+    result: 'ok' | 'blocked' | 'error';
+    reason: string | null;
+    persona_applied?: string;
+    persona_id?: string;
+    tookMs?: number;
+  }>;
+  /** `degenerate` means only one exit existed, so the identity axis did nothing. */
+  identity_axis: 'available' | 'degenerate';
+  ladder_start: { stage: string; reason: string; clamped: boolean };
+  exit_pool_size: number;
   proxy: { mode: 'auto' | 'passive' | 'off'; node: string | null };
   cache: { hit: boolean; cached_at: string | null; age_seconds: number | null };
   robots: { decision: 'allow' | 'deny' | 'unknown' | 'not_checked'; source: string | null };
@@ -33,10 +45,11 @@ export interface Provenance {
   extractor_candidates: Array<{ strategy: string; textChars: number; figureCount: number }>;
   charset: string | null;
   charset_source: string | null;
+  /** The UA the browser actually sent, when one ran. Observed, never declared. */
+  observed_user_agent: string | null;
   /** Fraction of U+FFFD in the extracted text; non-trivial means a bad decode. */
   mojibake_ratio: number;
   /** What the classifier thinks should happen next, and on which axis. */
-  escalation_advice: { escalate: boolean; axis: 'identity' | 'transport' | null; reason: string };
   fetched_at: string;
   latency_ms: number;
 }
@@ -120,7 +133,9 @@ export function renderMarkdown(res: AfSuccess): string {
     `robots: ${yamlScalar(p.robots.decision)}`,
     `charset: ${yamlScalar(p.charset)}`,
     `charset_source: ${yamlScalar(p.charset_source)}`,
-    `escalate_next: ${yamlScalar(p.escalation_advice.escalate ? p.escalation_advice.reason : 'no')}`,
+    `identity_axis: ${yamlScalar(p.identity_axis)}`,
+    `exit_pool_size: ${p.exit_pool_size}`,
+    `ladder_start: ${yamlScalar(p.ladder_start.stage + '/' + p.ladder_start.reason + (p.ladder_start.clamped ? '/clamped' : ''))}`,
     `fetched_at: ${yamlScalar(p.fetched_at)}`,
     `latency_ms: ${p.latency_ms}`,
     `assets_total: ${res.assets.counts.total}`,

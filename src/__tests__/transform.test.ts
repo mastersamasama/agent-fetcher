@@ -225,6 +225,9 @@ describe('content plane markers', () => {
     provenance: {
       stage_used: 'http' as const,
       attempts: [],
+      identity_axis: 'degenerate' as const,
+      ladder_start: { stage: 'http', reason: 'no_memory', clamped: false },
+      exit_pool_size: 1,
       proxy: { mode: 'off' as const, node: null },
       cache: { hit: false, cached_at: null, age_seconds: null },
       robots: { decision: 'not_checked' as const, source: null },
@@ -233,6 +236,7 @@ describe('content plane markers', () => {
       extractor_candidates: [],
       charset: null,
       charset_source: null,
+      observed_user_agent: null,
       mojibake_ratio: 0,
       escalation_advice: { escalate: false, axis: null, reason: 'terminal' },
       fetched_at: '2026-07-30T00:00:00.000Z',

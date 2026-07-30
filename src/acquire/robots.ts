@@ -14,6 +14,10 @@
  * honour is `*` unless a site addresses us specifically.
  */
 
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { join as nodeJoin } from 'node:path';
+
 export const PRODUCT_TOKEN = 'agent-fetcher';
 
 export type RobotsDecision = 'allow' | 'deny' | 'unknown_unreachable' | 'not_checked';
@@ -192,7 +196,39 @@ export class RobotsService {
   constructor(
     private readonly fetcher: RobotsFetcher,
     private readonly ttlSeconds = 3600,
+    private readonly diskDir?: string,
   ) {}
+
+  private diskPath(origin: string): string | null {
+    if (!this.diskDir) return null;
+    const key = createHash('sha1').update(origin).digest('hex').slice(0, 16);
+    return nodeJoin(this.diskDir, key + '.json');
+  }
+
+  private async readDisk(origin: string): Promise<{ body: string | null; verdict: RobotsVerdict; at: number } | null> {
+    const p = this.diskPath(origin);
+    if (!p) return null;
+    try {
+      const e = JSON.parse(await readFile(p, 'utf8')) as { body: string | null; verdict: RobotsVerdict; at: number };
+      if ((Date.now() - e.at) / 1000 > this.ttlSeconds) return null;
+      return e;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeDisk(origin: string, body: string | null, verdict: RobotsVerdict, at: number): Promise<void> {
+    const p = this.diskPath(origin);
+    if (!p) return;
+    try {
+      await mkdir(this.diskDir as string, { recursive: true });
+      const tmp = p + '.' + String(process.pid) + '.tmp';
+      await writeFile(tmp, JSON.stringify({ body, verdict, at }), 'utf8');
+      await rename(tmp, p);
+    } catch {
+      /* a cache miss next time is the only cost */
+    }
+  }
 
   async check(targetUrl: string, opts?: { ignore?: boolean; token?: string }): Promise<RobotsVerdict> {
     if (opts?.ignore) {
@@ -205,27 +241,29 @@ export class RobotsService {
       return { decision: 'allow', matched_rule: null, source: 'not_fetched', crawl_delay: null, group: null };
     }
     const origin = u.origin;
-    const hit = this.cache.get(origin);
+    const hit = this.cache.get(origin) ?? (await this.readDisk(origin));
     if (hit && (Date.now() - hit.at) / 1000 < this.ttlSeconds) {
+      this.cache.set(origin, hit);
       return hit.body === null ? hit.verdict : evaluate(hit.body, u.pathname + u.search, opts?.token);
     }
 
+    const now = Date.now();
     const res = await this.fetcher(`${origin}/robots.txt`);
     if (res === null) {
       const v = verdictForStatus(0)!;
-      this.cache.set(origin, { verdict: v, body: null, at: Date.now() });
+      this.cache.set(origin, { verdict: v, body: null, at: now });
+      await this.writeDisk(origin, null, v, now);
       return v;
     }
     const statusVerdict = verdictForStatus(res.status);
     if (statusVerdict) {
-      this.cache.set(origin, { verdict: statusVerdict, body: null, at: Date.now() });
+      this.cache.set(origin, { verdict: statusVerdict, body: null, at: now });
+      await this.writeDisk(origin, null, statusVerdict, now);
       return statusVerdict;
     }
-    this.cache.set(origin, {
-      verdict: { decision: 'allow', matched_rule: null, source: 'robots.txt', crawl_delay: null, group: null },
-      body: res.body,
-      at: Date.now(),
-    });
+    const permissive: RobotsVerdict = { decision: 'allow', matched_rule: null, source: 'robots.txt', crawl_delay: null, group: null };
+    this.cache.set(origin, { verdict: permissive, body: res.body, at: now });
+    await this.writeDisk(origin, res.body, permissive, now);
     return evaluate(res.body, u.pathname + u.search, opts?.token);
   }
 }

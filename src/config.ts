@@ -13,7 +13,22 @@ import { readFile } from 'node:fs/promises';
 export interface AfConfig {
   cacheDir: string;
   assetsDir: string;
-  proxy: { mode: 'auto' | 'passive' | 'off'; mixedPort: number; url?: string | undefined };
+  proxy: {
+    mode: 'auto' | 'passive' | 'off';
+    mixedPort: number;
+    url?: string | undefined;
+    /**
+     * Exit pool for the identity axis.
+     *
+     * by design: rotation happens over THIS list rather than by mutating a shared
+     * proxy daemon's selected node. Writing to a shared controller changes the exit
+     * for every other program on the machine — a global side effect the caller never
+     * asked for and cannot see. With fewer than two entries the identity axis is one
+     * cell wide, and provenance reports identity_axis: degenerate rather than
+     * implying a two-dimensional matrix is operating.
+     */
+    pool: Array<{ url: string; region?: string }>;
+  };
   /** Empty url means af search has no backend; af get is unaffected. */
   searxng: { url: string };
   defaults: {
@@ -42,6 +57,18 @@ export function defaultConfig(): AfConfig {
       mode: (process.env['AF_PROXY_MODE'] as AfConfig['proxy']['mode']) ?? 'auto',
       mixedPort: Number.parseInt(process.env['AF_PROXY_MIXED_PORT'] ?? '7890', 10),
       url: process.env['AF_PROXY_URL'] ?? undefined,
+      // AF_PROXY_POOL="socks5://host:1080@TW,socks5://other:1080@JP"
+      pool: (process.env['AF_PROXY_POOL'] ?? '')
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const at = entry.lastIndexOf('@');
+          const isRegion = at > 0 && /^[A-Za-z]{2}$/.test(entry.slice(at + 1));
+          return isRegion
+            ? { url: entry.slice(0, at), region: entry.slice(at + 1).toUpperCase() }
+            : { url: entry };
+        }),
     },
     searxng: { url: process.env['AF_SEARXNG_URL'] ?? '' },
     defaults: {
@@ -81,7 +108,7 @@ export async function loadConfig(): Promise<AfConfig> {
     return {
       cacheDir: parsed.cacheDir ?? cfg.cacheDir,
       assetsDir: parsed.assetsDir ?? join(parsed.cacheDir ?? cfg.cacheDir, 'assets'),
-      proxy: { ...cfg.proxy, ...(parsed.proxy ?? {}) },
+      proxy: { ...cfg.proxy, ...(parsed.proxy ?? {}), pool: parsed.proxy?.pool ?? cfg.proxy.pool },
       searxng: { ...cfg.searxng, ...(parsed.searxng ?? {}) },
       defaults: { ...cfg.defaults, ...(parsed.defaults ?? {}) },
     };
