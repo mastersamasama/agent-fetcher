@@ -215,3 +215,38 @@ describe('Google automated-traffic block detection', () => {
     expect(BROWSER_ENGINES['google']!('a b')).toContain('google.com/search?q=a%20b');
   });
 });
+
+describe('keyless engine failover policy', () => {
+  // The policy, asserted as pure predicates: the wiring is exercised live by
+  // spike/verify-skill-claims.mjs, but these are the rules that must not drift.
+  const shouldFailover = (status: string, backendWasAuto: boolean): boolean =>
+    backendWasAuto && status === 'failed';
+
+  it('fails over on an engine-level refusal', () => {
+    // Measured: a run of verification queries earned http_429 from Brave, and with one
+    // engine per query that took out ALL general search — including every site_fallback
+    // channel, which is what the whole adaptor design leans on.
+    expect(shouldFailover('failed', true)).toBe(true);
+  });
+
+  it('does NOT fail over on zero results', () => {
+    // Asking a second engine because the first found nothing would quietly turn
+    // "nothing matches" into another engine's unrelated guesses, and the caller could not
+    // tell which of the two happened.
+    expect(shouldFailover('ok', true)).toBe(false);
+    expect(shouldFailover('degraded', true)).toBe(false);
+  });
+
+  it('does NOT fail over when the engine was named explicitly', () => {
+    // `--engine brave` is a request for Brave. Answering from DuckDuckGo would make the
+    // flag a suggestion.
+    expect(shouldFailover('failed', false)).toBe(false);
+  });
+
+  it('site:-scoped queries still prefer brave, which is why failover is a degradation', () => {
+    // DuckDuckGo honours site: poorly, so the fallback is worse rather than equivalent —
+    // the engine label has to say a substitution happened.
+    expect(pickKeylessEngine('rust site:example.com')).toBe('brave');
+    expect(pickKeylessEngine('rust async')).toBe('ddg');
+  });
+});

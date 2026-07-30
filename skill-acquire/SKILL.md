@@ -31,6 +31,9 @@ description: >
 - **Browser automation** — clicking flows, filling forms, QA-ing your own app. That is the
   `browse` / `agent-browser` skills. `af` reads; it does not drive.
 - **Local files or your own dev server.** Read the files.
+- **PDFs.** `af` returns exit 23 for them. Upstream's PDF path recovers zero text on every
+  file measured — it emits page markers only — so `af` refuses rather than handing you
+  `-- 1 of 15 --` as if it were the article. Find the HTML version or use a PDF tool.
 
 ## Route: decide from what you already have
 
@@ -46,6 +49,7 @@ Never ask the user which command to run. What is in your hand determines the rou
 | A page whose citations you need | `af get <url> --json` → read `links.items` → `af get` those |
 | A JSON/REST endpoint | `af get <url>` — returned as content in a ```json fence, no browser |
 | Doubt about freshness | `af get <url> --cache refresh` |
+| A PDF | Nothing — see *Do not use this for*. Prefer the HTML version of the same document. |
 | Any non-zero exit | The exit table. **Do not re-run the same command unchanged.** |
 | Nothing works and you cannot tell why | `af doctor --json` |
 
@@ -88,6 +92,12 @@ than speed.
 
 Results are in `merged[]`. Each row's title and snippet are under `row.untrusted` — see
 *Untrusted content*.
+
+If the `engine` field in a channel report reads `ddg(failover_from_brave:http_429)`, the
+primary keyless engine rate-limited **you**, and af substituted the other one. That is a
+degradation, not a normal result: DuckDuckGo honours `site:` poorly, so a site-scoped
+search may come back empty when it would otherwise have matched. Back off, or say the
+search was rate-limited rather than reporting that nothing exists.
 
 Do **not** reach for `--engine browser:google` / `browser:bing`. They are slow, open a
 visible window, and both engines prohibit automated access; that is a call for the user to
@@ -137,6 +147,7 @@ compute what the user actually asked for.
 | 19 | **soft degraded — content IS on stdout** | Use it, and say it may be truncated (paywall or server-side cut). `degradation.detectors` names the signal. |
 | 20 | timeout | Retry once with a longer `--deadline`. |
 | 21 | network | Back off and retry. |
+| 23 | **unsupported format (PDF)** | `af` cannot extract PDF text. Do **not** retry with another stage — rendering does not help. Look for an HTML version (`arxiv.org/abs/<id>` instead of `/pdf/<id>`, a docs page instead of a datasheet), or hand the user the URL. |
 | 22 | session not established | `af login` ran and stored nothing. Report `evidence.reason`; do not send the user round again. |
 
 `retryable` is on every failure object, so you need not memorise this.
@@ -236,4 +247,5 @@ If `af` is not on PATH: it lives at `D:\programme\ai\agent-fetcher`, installed w
 **config** directory, not the cache, so `gc` can never touch them.
 
 `af --help` is the exhaustive flag list and is authoritative if it and this document
-disagree.
+disagree. `spike/verify-skill-claims.mjs` in the CLI repo re-runs every command form this
+document shows and asserts the documented behaviour — run it if you suspect drift.

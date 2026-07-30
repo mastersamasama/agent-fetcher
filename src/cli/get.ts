@@ -83,6 +83,28 @@ export function canonicaliseForFetch(url: string): string {
   }
 }
 
+/**
+ * Is this a PDF whose text we could not recover?
+ *
+ * by design: BOTH the format signal and the emptiness are required. If a PDF ever does
+ * yield real text — a better upstream, a different file — this must not reject it, so the
+ * test is "we got a PDF and got nothing from it", never "the URL ends in .pdf".
+ *
+ * The page-marker strip is what makes the emptiness check honest: upstream emits
+ * `-- 1 of 15 --` per page, so a 293-character response that contains no words at all
+ * would otherwise look like recovered content.
+ */
+export function isUnreadablePdf(url: string, extractionMethod: string | null, extractedText: string): boolean {
+  // `/pdf/<id>` is included because arxiv — the single most common PDF an agent doing
+  // research will hit — serves papers at arxiv.org/pdf/1706.03762 with no extension at
+  // all, so an extension-only test misses the main case.
+  const looksPdf =
+    extractionMethod === 'pdf-parse' || /\.pdf(?:$|[?#])/i.test(url) || /\/pdf\/[\w.-]+$/i.test(new URL(url).pathname);
+  if (!looksPdf) return false;
+  const withoutPageMarkers = extractedText.replace(/--\s*\d+\s*of\s*\d+\s*--/g, '').replace(/\s+/g, '').trim();
+  return withoutPageMarkers.length < 200;
+}
+
 export function truncateAtBlock(md: string, limit: number): { text: string; dropped: number } {
   if (md.length <= limit) return { text: md, dropped: 0 };
   // Cut on a blank line so fenced code and table rows are never split.
@@ -335,6 +357,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     let identityAxis: 'available' | 'degenerate';
     let ladderStart;
     let observedUa: string | null;
+    let upstreamMethod: string | null = null;
 
     if (cachedHtml) {
       const { extract } = await import('../transform/extract.js');
@@ -370,6 +393,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       identityAxis = a.identityAxis;
       ladderStart = a.ladderStart;
       observedUa = a.observedUserAgent;
+      upstreamMethod = a.upstreamMethod;
       if (flags.cache !== 'off' && a.ok && rawHtml) {
         await cache.set({ canonicalUrl: canonical, sessionId: sessionKey, stageClass: stageUsed }, {
           html: rawHtml,
@@ -417,6 +441,26 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
           links: [],
         };
       }
+    }
+
+    // PDF: upstream reports `pdf-parse` and returns page markers with no text — measured
+    // as zero recoverable characters on every PDF tried (arxiv x2, w3.org, pdfobject).
+    // Passing that through would hand the caller `-- 1 of 15 --` as if it were the
+    // article, so this fails deliberately, with the one next action that can work.
+    if (isUnreadablePdf(url, upstreamMethod, extractedText)) {
+      emitFlagged(
+        afError(
+          'UNSUPPORTED_FORMAT',
+          'This is a PDF, and af cannot extract text from PDFs.',
+          { format: 'pdf', extraction_method: upstreamMethod, recovered_chars: extractedText.length, ...commonEvidence },
+          {
+            human: 'Download it and open it in a PDF reader.',
+            agent:
+              'Do NOT retry with a different stage — rendering does not help a PDF. Look for an HTML version of the same document (arxiv.org/abs/<id> instead of /pdf/<id>, a docs page instead of a datasheet), or tell the user this source is a PDF and hand them the URL.',
+          },
+        ),
+      );
+      return EXIT.UNSUPPORTED_FORMAT;
     }
 
     const fail = failureFor(cls, url, commonEvidence);

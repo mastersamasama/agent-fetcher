@@ -83,6 +83,7 @@ does not.
 | 19 | **Soft degraded — content IS on stdout** | Use it, and say so when you cite it: the article is probably truncated (paywall or server-side cut). `degradation.detectors` says which signal fired. Do not treat absence of this code as proof of completeness. |
 | 20 | Timeout | Retry once with a longer `--deadline`. Back off if it recurs. |
 | 21 | Network | Transport failure, not a site decision. Back off and retry. |
+| 23 | Unsupported format (PDF) | af cannot extract PDF text — upstream recovers zero characters on every file measured, emitting page markers only. **Do not retry with another stage**; rendering does not help. Look for an HTML version of the same document. |
 | 22 | Session not established | `af login` ran but stored nothing. **Distinct from 12**: the human already tried. Report what `evidence.reason` says (`window_closed` means they closed the window early) rather than sending them to do the same thing again. Any previously stored session is untouched. |
 
 `retryable` is on every failure object and says which of these applies, so you do not

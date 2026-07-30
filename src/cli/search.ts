@@ -71,8 +71,9 @@ export async function generalSearch(
     const r = await searxngSearch({ baseUrl: searxngUrl, query, limit, timeoutMs: 15000 });
     return { results: r.results, status: r.status, error: r.error, engine: 'searxng' };
   }
-  if (resolved === 'brave') return braveSearch(query, limit, htmlFetcher);
-  if (resolved === 'ddg') return ddgSearch(query, limit, htmlFetcher);
+  if (resolved === 'brave' || resolved === 'ddg') {
+    return keylessWithFailover(resolved, query, limit, backend === 'auto');
+  }
 
   if (resolved.startsWith('browser:')) {
     const engine = resolved.slice('browser:'.length);
@@ -94,6 +95,49 @@ export async function generalSearch(
     }
   }
   return { results: [], status: 'failed', error: `unknown_backend:${resolved}`, engine: resolved };
+}
+
+/**
+ * Run a keyless engine, and fall back to the other one when the engine itself refuses.
+ *
+ * WHY: `pickKeylessEngine` sends `site:` queries to Brave and everything else to
+ * DuckDuckGo, and with one engine per query a single 429 took out ALL general search —
+ * which also takes out every `site_fallback` channel, which is the fallback the whole
+ * adaptor design leans on. Found by tripping it: a run of verification queries earned an
+ * http_429 from Brave and `af search` simply returned nothing, for a query DuckDuckGo
+ * would have answered.
+ *
+ * by design: only ENGINE-LEVEL refusals fail over (429, 403, 5xx, transport errors). Zero
+ * results is NOT a failure — if an engine genuinely has no match, asking a second one and
+ * reporting whatever it says would quietly turn "nothing found" into a different engine's
+ * unrelated guesses, and the caller could not tell which happened.
+ *
+ * by design: only when the backend was `auto`. Someone who named `--engine brave` asked
+ * for Brave, and silently answering from DuckDuckGo would make the flag a suggestion.
+ */
+async function keylessWithFailover(
+  first: 'brave' | 'ddg',
+  query: string,
+  limit: number,
+  allowFailover: boolean,
+): Promise<EngineOutput> {
+  const run = (e: 'brave' | 'ddg'): Promise<EngineOutput> =>
+    e === 'brave' ? braveSearch(query, limit, htmlFetcher) : ddgSearch(query, limit, htmlFetcher);
+
+  const primary = await run(first);
+  if (!allowFailover || primary.status !== 'failed') return primary;
+
+  const other = first === 'brave' ? 'ddg' : 'brave';
+  const backup = await run(other);
+  if (backup.status === 'failed') {
+    // Both refused: report the FIRST engine's error, because that is the one the routing
+    // chose and the one an operator would investigate, and name both in the engine field
+    // so the report does not look like a single-engine failure.
+    return { ...primary, engine: `${first}+${other}(both_failed)` };
+  }
+  // The engine field records that a substitution happened. A caller comparing runs must be
+  // able to see that the index family changed, since corroboration is counted per family.
+  return { ...backup, engine: `${other}(failover_from_${first}:${primary.error ?? 'failed'})` };
 }
 
 /** Below this many deduped results a channel has not "produced results". */

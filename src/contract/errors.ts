@@ -26,6 +26,14 @@ export const EXIT = {
    * conflated them would send the user back to do the same thing again.
    */
   SESSION_NOT_ESTABLISHED: 22,
+  /**
+   * The response was a format af cannot turn into text (currently: PDF).
+   *
+   * by design: distinct from EXTRACTION_EMPTY. That one means "no article was in the
+   * HTML", whose remedy is a browser-capable stage; here rendering changes nothing and a
+   * retry is pure waste. The two need opposite next actions, so they cannot share a code.
+   */
+  UNSUPPORTED_FORMAT: 23,
 } as const;
 
 export type ExitName = keyof typeof EXIT;
@@ -54,6 +62,7 @@ export const RETRYABILITY: Record<ExitName, Retryability> = {
   TIMEOUT: 'with_backoff',
   NETWORK: 'with_backoff',
   SESSION_NOT_ESTABLISHED: 'never',
+  UNSUPPORTED_FORMAT: 'never',
 };
 
 /**

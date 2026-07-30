@@ -75,6 +75,14 @@ export interface AcquireOutput {
   identityAxis: 'available' | 'degenerate';
   ladderStart: { stage: StageClass; reason: string; clamped: boolean };
   observedUserAgent: string | null;
+  /**
+   * The upstream extractor that ran, e.g. `pdf-parse`.
+   *
+   * by design: surfaced so a caller can distinguish a FORMAT it cannot read from a page it
+   * merely failed to extract. Both arrive as an empty body and they need opposite next
+   * actions — one says try a browser, the other says a browser cannot help.
+   */
+  upstreamMethod: string | null;
 }
 
 interface StageResult {
@@ -206,6 +214,7 @@ export async function acquire(input: AcquireInput): Promise<AcquireOutput> {
     ...(input.sessionCookies ? { inheritCookies: input.sessionCookies } : {}),
   });
 
+  let upstreamMethod: string | null = null;
   let stage: StageClass = start.stage;
   let best: {
     r: StageResult;
@@ -235,6 +244,17 @@ export async function acquire(input: AcquireInput): Promise<AcquireOutput> {
     // Keep the richest result seen so far, so an escalation that returns less does
     // not lose what we already had.
     if (r.ok && (!best || ev.text.length > best.ev.text.length)) best = { r, ev, stage };
+
+    // STICKY across the ladder. The http stage is the only one that reports an upstream
+    // extraction method, so escalating past it discards the single piece of evidence that
+    // says "this is a PDF" — after which the empty body is indistinguishable from a
+    // client-rendered page, which is exactly the wrong diagnosis.
+    if (r.upstream?.method) upstreamMethod = r.upstream.method;
+
+    // A PDF is terminal: no browser and no stealth engine extracts PDF text either, so
+    // escalating spends the two most expensive stages to obtain the same nothing. Measured
+    // before this existed: a PDF fetch opened a real Chrome window on the way to failing.
+    if (upstreamMethod === 'pdf-parse') break;
 
     if (ev.cls.kind === 'challenge') input.exitPool.markBlocked(input.host, exit.id);
     else if (r.ok) input.exitPool.markOk(input.host, exit.id);
@@ -296,6 +316,10 @@ export async function acquire(input: AcquireInput): Promise<AcquireOutput> {
     identityAxis: input.exitPool.degenerate() ? 'degenerate' : 'available',
     ladderStart: { stage: start.stage, reason: start.reason, clamped: start.clamped },
     observedUserAgent: chosen.r.observedUserAgent,
+    // Threaded out so the caller can tell a format it cannot read from a page it merely
+    // failed to extract. Those need opposite next actions and are otherwise identical:
+    // both arrive as an empty body.
+    upstreamMethod,
   };
 }
 

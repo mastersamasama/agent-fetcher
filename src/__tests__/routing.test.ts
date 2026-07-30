@@ -9,6 +9,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolveProxy, tcpProbe } from '../acquire/localproxy.js';
 import { implicitAdaptor, AdaptorRegistry } from '../retrieve/registry.js';
+import { isUnreadablePdf } from '../cli/get.js';
 
 // A listener is all `resolveProxy` probes for, so a bare http server is a faithful stand-in
 // for a clash/mihomo mixed port: the probe is one TCP connect and never speaks a protocol.
@@ -102,5 +103,39 @@ describe('implicit source routing', () => {
     for (const s of ['@meitaun', '@hn', 'ossinsight', '@my_source']) {
       expect(looksLikeHost(s), s).toBe(false);
     }
+  });
+});
+
+describe('unreadable PDF detection', () => {
+  it('fires on the upstream method regardless of the URL shape', () => {
+    expect(isUnreadablePdf('https://x.test/paper', 'pdf-parse', '')).toBe(true);
+  });
+
+  it('fires on arxiv-style /pdf/<id> with no extension', () => {
+    // The main case an agent hits, and the one an extension-only test misses.
+    expect(isUnreadablePdf('https://arxiv.org/pdf/1706.03762', null, '')).toBe(true);
+  });
+
+  it('fires on a plain .pdf extension, with or without a query', () => {
+    expect(isUnreadablePdf('https://x.test/a/b.pdf', null, '')).toBe(true);
+    expect(isUnreadablePdf('https://x.test/a/b.pdf?v=2', null, '')).toBe(true);
+  });
+
+  it('does NOT fire on ordinary pages', () => {
+    expect(isUnreadablePdf('https://x.test/article', null, '')).toBe(false);
+    // A docs path that merely mentions pdf must not be swept up.
+    expect(isUnreadablePdf('https://x.test/docs/pdf-export-guide', null, '')).toBe(false);
+  });
+
+  it('does NOT fire when a PDF actually yielded text', () => {
+    // If upstream ever improves, real content must flow through rather than be refused.
+    expect(isUnreadablePdf('https://x.test/a.pdf', 'pdf-parse', 'A'.repeat(5000))).toBe(false);
+  });
+
+  it('treats page markers alone as no text', () => {
+    // Measured: upstream emits `-- 1 of 15 --` per page and nothing else, which is 293
+    // characters of what looks like content and is not.
+    const markers = Array.from({ length: 15 }, (_, i) => `-- ${i + 1} of 15 --`).join(' ');
+    expect(isUnreadablePdf('https://x.test/a.pdf', 'pdf-parse', markers)).toBe(true);
   });
 });

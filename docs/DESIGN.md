@@ -40,7 +40,9 @@
 | `--source` 零設定 | ✅ 實跑 | 同類缺陷：文件從第一版就說「未註冊的 host 也能用」，但 `af search --source` 在 `byLabel` 落空時直接硬失敗，永遠到不了 `implicitAdaptor`。修正時保留「打錯的標籤仍報錯」——把 `@meitaun` 靜默轉成不存在主機的 site: 搜尋會回零結果，讀起來像「這個來源沒東西」，是完全錯誤的診斷 |
 | 本機代理核心（clash/mihomo） | ✅ 單元 + 實跑 | 同類缺陷，而且是使用者最初提的問題之一：`mixedPort` 只被 `doctor` 探測並回報為健康檢查（remediation 還寫「啟動 clash/mihomo」），但**沒有任何程式用它抓取**。預設 `auto` 什麼都沒做。現在 `provenance.proxy` 回報**實際發生**的事而非設定值 |
 | `--jsonl` 批次輸出 | ✅ 實跑 | 批次模式每個 URL 輸出一個物件，pretty-print 串接後無法解析。本工具的主要消費者是程式，而批次是建議的多 URL 做法 —— 建議路徑不該是最難解析的那條 |
-| 契約層（16 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
+| PDF：明確拒絕而非假裝成功 | ✅ 單元 + 實跑 | 上游有 PDF 路徑（`extractionMethod: pdf-parse`）但在測過的**每一份** PDF 上恢復零文字，只吐 `-- 1 of 15 --` 頁碼標記。把它接進管線會讓 agent 去摘要頁碼 —— 比失敗更糟。改回 exit 23 `UNSUPPORTED_FORMAT` 並在 http 階即終止（PDF 對瀏覽器階同樣無解，原本會白開一個 Chrome 視窗）：48s+視窗 → 12.7s。URL 判斷含 `/pdf/<id>`，因為 arxiv 這個最常見的情況根本沒有副檔名 |
+| keyless 引擎 failover | ✅ 單元 + 實跑 | 由我自己的驗證跑觸發：連續查詢讓 Brave 回 http_429，而一次查詢只用一個引擎，所以**整個一般搜尋掛掉** —— 連帶每個 `site_fallback` 通道，而那是整個 adaptor 設計倚賴的後備。現在只在**引擎層拒絕**（429/403/5xx）時換手，零結果**不換**（否則會把「查無」悄悄變成另一個引擎的無關猜測，而呼叫端分不出是哪一種），且顯式指定引擎時不換 |
+| 契約層（17 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
 | 批次取得（共用瀏覽器 context） | ✅ 實跑 | worst-of-batch exit code |
 | 跨程序 daemon | ❌ 刻意不做 | 見 `src/acquire/browser.ts` 的 `BrowserSession` 註解：IPC 後面持有活 session 是憑證洩漏面，批次取得以零 IPC 面拿到同樣收益 |
 | `af assets fetch`（延後下載） | ❌ 刻意不做 | `--images path` 改為同步下載；延後設計是文件中最貴管線的唯一成因（見附錄 D.3） |
