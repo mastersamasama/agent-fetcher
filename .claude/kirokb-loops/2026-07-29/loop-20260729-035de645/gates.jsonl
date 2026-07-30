@@ -1,0 +1,3 @@
+{"gate_id": "G_S1.2", "dimension": "spec", "layer": 2, "verdict": "pass", "reason": null, "evidence": {"ac_count": 43}, "elapsed_ms": 21, "is_det": true, "calibration_status": null, "explanation_for_user": "全 43 個 AC 符 EARS 格式。"}
+{"gate_id": "G_S1.3", "dimension": "spec", "layer": 2, "verdict": "pass", "reason": null, "evidence": {"ac_count": 43}, "elapsed_ms": 5, "is_det": true, "calibration_status": null, "explanation_for_user": "全 43 個 AC 編號唯一且連續。"}
+{"gate_id": "G_S1.6", "dimension": "spec", "layer": 3, "verdict": "pass", "reason": null, "evidence": {"ac_count": 43}, "elapsed_ms": 25, "is_det": true, "calibration_status": null, "explanation_for_user": "全 43 個 AC 含可測試謂詞。"}

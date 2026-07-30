@@ -1,0 +1,147 @@
+/**
+ * `af doctor` — enumerate every dependency with a probe and a remediation string.
+ *
+ * by design: exits 0 even when things are down. It is a diagnostic, and an agent
+ * told to run it on a dependency failure must be able to read the result rather
+ * than have the command itself fail.
+ */
+import { createConnection } from 'node:net';
+import { access, mkdir } from 'node:fs/promises';
+import { loadConfig, configPath } from '../config.js';
+import { EXIT } from '../contract/errors.js';
+
+export type CheckStatus = 'ok' | 'degraded' | 'failed';
+
+export interface Check {
+  key: string;
+  status: CheckStatus;
+  detail: string;
+  required_for: string;
+  remediation: string | null;
+}
+
+function tcpProbe(port: number, host = '127.0.0.1', timeout = 600): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createConnection({ port, host });
+    const done = (v: boolean) => {
+      s.destroy();
+      resolve(v);
+    };
+    s.setTimeout(timeout);
+    s.once('connect', () => done(true));
+    s.once('timeout', () => done(false));
+    s.once('error', () => done(false));
+  });
+}
+
+export async function runDoctor(asJson: boolean): Promise<number> {
+  const cfg = await loadConfig();
+  const checks: Check[] = [];
+
+  const major = Number.parseInt(process.versions.node.split('.')[0] ?? '0', 10);
+  checks.push({
+    key: 'node',
+    status: major >= 20 ? 'ok' : 'failed',
+    detail: process.versions.node,
+    required_for: 'everything',
+    remediation: major >= 20 ? null : 'Install Node 20 or newer.',
+  });
+
+  // transport library — the whole HTTP stage rests on it
+  let transport: CheckStatus = 'ok';
+  let transportDetail = 'loadable';
+  try {
+    await import('@teng-lin/agent-fetch');
+  } catch (e) {
+    transport = 'failed';
+    transportDetail = String(e).slice(0, 160);
+  }
+  checks.push({
+    key: 'transport',
+    status: transport,
+    detail: transportDetail,
+    required_for: 'af get',
+    remediation: transport === 'ok' ? null : 'npm i @teng-lin/agent-fetch (native binding may need a prebuild for this platform).',
+  });
+
+  // extraction stack
+  for (const mod of ['@mozilla/readability', 'linkedom', 'turndown'] as const) {
+    let st: CheckStatus = 'ok';
+    let d = 'loadable';
+    try {
+      await import(mod);
+    } catch (e) {
+      st = 'failed';
+      d = String(e).slice(0, 160);
+    }
+    checks.push({
+      key: `extract:${mod}`,
+      status: st,
+      detail: d,
+      required_for: 'af get',
+      remediation: st === 'ok' ? null : `npm i ${mod}`,
+    });
+  }
+
+  // proxy: absent is fine, we fall back to direct
+  const proxyUp = cfg.proxy.mode === 'off' ? false : await tcpProbe(cfg.proxy.mixedPort);
+  checks.push({
+    key: 'proxy:mihomo-mixed-port',
+    status: proxyUp ? 'ok' : 'degraded',
+    detail: proxyUp ? `reachable on 127.0.0.1:${cfg.proxy.mixedPort}` : `no listener on 127.0.0.1:${cfg.proxy.mixedPort}`,
+    required_for: 'optional — af get falls back to a direct connection',
+    remediation: proxyUp ? null : 'Start clash/mihomo with a mixed port, or set AF_PROXY_MODE=off to silence this.',
+  });
+
+  // cache dir writability
+  let cacheStatus: CheckStatus = 'ok';
+  let cacheDetail = cfg.cacheDir;
+  try {
+    await mkdir(cfg.cacheDir, { recursive: true });
+    await access(cfg.cacheDir);
+  } catch (e) {
+    cacheStatus = 'failed';
+    cacheDetail = `${cfg.cacheDir} — ${String(e).slice(0, 120)}`;
+  }
+  checks.push({
+    key: 'cache-dir',
+    status: cacheStatus,
+    detail: cacheDetail,
+    required_for: 'af get --images path',
+    remediation: cacheStatus === 'ok' ? null : 'Set AF_CACHE_DIR to a writable location.',
+  });
+
+  checks.push({
+    key: 'config',
+    status: 'ok',
+    detail: `defaults in effect; file (optional): ${configPath()}`,
+    required_for: 'optional',
+    remediation: null,
+  });
+
+  if (asJson) {
+    process.stdout.write(
+      JSON.stringify(
+        {
+          ok: checks.every((c) => c.status !== 'failed'),
+          contract_version: 1,
+          checks,
+          summary: {
+            ok: checks.filter((c) => c.status === 'ok').length,
+            degraded: checks.filter((c) => c.status === 'degraded').length,
+            failed: checks.filter((c) => c.status === 'failed').length,
+          },
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  } else {
+    for (const c of checks) {
+      const mark = c.status === 'ok' ? 'ok  ' : c.status === 'degraded' ? 'warn' : 'FAIL';
+      process.stdout.write(`[${mark}] ${c.key}: ${c.detail}\n`);
+      if (c.remediation) process.stdout.write(`         -> ${c.remediation}\n`);
+    }
+  }
+  return EXIT.OK;
+}

@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+/**
+ * af — AI-first data acquisition orchestrator.
+ *
+ * Only commands with acceptance criteria behind them are exposed. Flags that were
+ * specified but never defined (notably `--raw`) are deliberately absent rather
+ * than shipped with guessed semantics — an undefined output mode in a tool whose
+ * whole value is its output contract is worse than a missing feature.
+ */
+import { runGet, type GetFlags } from './cli/get.js';
+import { runDoctor } from './cli/doctor.js';
+import { EXIT } from './contract/errors.js';
+
+const USAGE = `af — AI-first data acquisition
+
+Usage:
+  af get <url> [options]
+  af doctor [--json]
+  af --help | --version
+
+af get options:
+  --json                 structured output (default: markdown with frontmatter)
+  --full                 no truncation (default: preview)
+  --max-chars <n>        truncate at n chars, on block boundaries
+  --images caption|path  caption = placeholder + alt (no network)
+                         path    = download and emit file:// URIs   [default: caption]
+  --proxy <url>          http/socks proxy; also honours AF_PROXY_URL
+  --deadline <ms>        transport deadline (default 20000)
+
+Exit codes: 0 ok · 2 usage · 3 config · 10 not-found · 11 blocked · 12 auth-required
+  13 rate-limited · 14 extraction-empty · 15 dependency-down · 16 robots
+  17 human-required · 18 tier-unavailable · 19 soft-degraded · 20 timeout · 21 network
+`;
+
+function fail(msg: string): number {
+  process.stderr.write(`af: ${msg}\n\n${USAGE}`);
+  return EXIT.USAGE_ERROR;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+
+  if (!cmd || cmd === '--help' || cmd === '-h') {
+    process.stdout.write(USAGE);
+    return cmd ? EXIT.OK : EXIT.USAGE_ERROR;
+  }
+  if (cmd === '--version') {
+    process.stdout.write('0.0.1\n');
+    return EXIT.OK;
+  }
+
+  if (cmd === 'doctor') {
+    return runDoctor(rest.includes('--json'));
+  }
+
+  if (cmd === 'get') {
+    const positional = rest.filter((a) => !a.startsWith('--'));
+    const url = positional[0];
+    if (!url) return fail('get requires a <url>');
+
+    const flags: GetFlags = { json: false, full: false, images: 'caption' };
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      switch (a) {
+        case '--json':
+          flags.json = true;
+          break;
+        case '--full':
+          flags.full = true;
+          break;
+        case '--max-chars': {
+          const v = rest[++i];
+          const n = v ? Number.parseInt(v, 10) : NaN;
+          if (!Number.isFinite(n) || n <= 0) return fail('--max-chars needs a positive integer');
+          flags.maxChars = n;
+          break;
+        }
+        case '--images': {
+          const v = rest[++i];
+          if (v !== 'caption' && v !== 'path') return fail('--images must be caption or path');
+          flags.images = v;
+          break;
+        }
+        case '--proxy': {
+          const v = rest[++i];
+          if (!v) return fail('--proxy needs a url');
+          flags.proxy = v;
+          break;
+        }
+        case '--deadline': {
+          const v = rest[++i];
+          const n = v ? Number.parseInt(v, 10) : NaN;
+          if (!Number.isFinite(n) || n <= 0) return fail('--deadline needs a positive integer (ms)');
+          flags.deadlineMs = n;
+          break;
+        }
+        default:
+          if (a.startsWith('--')) return fail(`unknown flag ${a}`);
+      }
+    }
+    return runGet(url, flags);
+  }
+
+  return fail(`unknown command ${cmd}`);
+}
+
+main(process.argv.slice(2))
+  .then((code) => process.exit(code))
+  .catch((e) => {
+    process.stderr.write(`af: unhandled: ${String(e)}\n`);
+    process.exit(EXIT.NETWORK);
+  });
