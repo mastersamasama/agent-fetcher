@@ -6,9 +6,39 @@
 | 日期 | 2026-07-29 |
 | 硬約束 | 全自架、零付費 SaaS 依賴 |
 | 支援平台 | Windows 11（主要開發/驗證平台）、macOS、Linux |
-| 狀態 | v0.2 — **不可據以實作**；審查判定為發散，見附錄 D |
+| 狀態 | v0.3 — 多數表面已實作並實跑驗證；實作狀態見 §0.0，審查史見附錄 D |
 
 ---
+
+## §0.0 實作狀態（2026-07-30）
+
+`main` 上有 8 個 commit、160 個測試、typecheck 乾淨，每個 commit 都過 review + dev DET gates。
+
+| 表面 | 狀態 | 證據 |
+|---|---|---|
+| image-aware 抽取 | ✅ 實跑 | 美團那篇 17/17 圖表，`figures_at_equal_text` |
+| 資產打樁 / 下載 / manifest | ✅ 實跑 | 17 個 `file://` 連結，檔案存在 |
+| robots（RFC 9309）+ 磁碟持久化 | ✅ 實跑 | `allow/robots.txt`；重抓延遲 12.7s → 4.5s |
+| 跨程序限速器 | ✅ 單元 | lease 回收、每 host 獨立、daily cap |
+| session-scoped cache | ✅ 單元 + 實跑 | 匿名呼叫永不命中 session 條目 |
+| 四路響應分類 | ✅ 單元 | challenge / 軟降級 / 登入牆 / 空 的優先序 |
+| persona + 身分軸 | ✅ 單元 + 實跑 | 兩軸皆重鑄、IP 綁定 cookie 丟棄、`identity_axis` 誠實回報 |
+| 階梯記憶 | ✅ 單元 + 實跑 | TTL、確認計數、gated stage clamp、機率探測 |
+| BROWSER 階 | ✅ 實跑 | 真 Chrome 150 headed，UA 無 `HeadlessChrome`，冷啟 8.5s |
+| STEALTH 階 | ⚠ 已實作、未驗證 | 需 `npx camoufox-js fetch`（數百 MB）；且見 §4.4 —— 它買的是引擎指紋，不是 challenge 繞過 |
+| session 保管庫 + `af login` | ✅ 實跑 | DPAPI；非互動環境回 exit 17 |
+| adaptor + 檢索 + 確定性 merge | ✅ 單元 | `af search` 無 SearXNG 時 exit 15 |
+| 契約層（15 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
+| 批次取得（共用瀏覽器 context） | ✅ 實跑 | worst-of-batch exit code |
+| 跨程序 daemon | ❌ 刻意不做 | 見 `src/acquire/browser.ts` 的 `BrowserSession` 註解：IPC 後面持有活 session 是憑證洩漏面，批次取得以零 IPC 面拿到同樣收益 |
+| `af assets fetch`（延後下載） | ❌ 刻意不做 | `--images path` 改為同步下載；延後設計是文件中最貴管線的唯一成因（見附錄 D.3） |
+
+**實作期發現的、設計推理不可能得到的缺陷** ——
+匯入 `httpcloak` 會讓 Node 在 Windows teardown 時以 `0xC0000409` 崩潰，使**每一個** exit code
+都變成 `3221226505`。整個契約在修掉之前是無效的。修法是把 transport 隔離到子程序（`src/transport/`）。
+`closeAllSessions()` / `process.exit()` / `process.reallyExit()` 全部無效，因為崩潰發生在 JS 退出路徑之後。
+
+**未驗證的**：真實 Turnstile 站、真實登入站（§9.1 的五個「待選」仍未定案）、SearXNG 實例（需自架）。
 
 ## §0 開工指南（新人第一天讀這節就夠）
 
