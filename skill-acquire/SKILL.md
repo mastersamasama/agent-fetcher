@@ -1,6 +1,6 @@
 ---
 name: acquire
-version: 1.3.0
+version: 1.4.0
 description: >
   Read web pages and find information online with the `af` CLI instead of curl/wget.
   Use whenever you need the CONTENT of a page (article, docs, repo, JSON API, forum
@@ -15,7 +15,8 @@ description: >
   download a page, extract the images, this site is blocked, cloudflare, turnstile,
   captcha, needs login, paywall, rate limited, too many requests, use a proxy,
   add this site as a source, create an adaptor, search inside site X, site: search,
-  why can't you read that page, read this pdf, open this spreadsheet, summarise this deck,
+  why can't you read that page, read this pdf, open this spreadsheet, summarise this deck, read this csv,
+  read this ebook, parse this xml,
   what does this video say, get the subtitles, get the comments, bilibili, danmaku,
   proxy subscription,
   clash, mihomo, find a clean ip, which node works.
@@ -36,8 +37,8 @@ description: >
 - **Local files or your own dev server.** Read the files.
 - **Scanned documents.** A PDF or deck with no text layer returns exit 23. OCR is
   deliberately not built in, so retrying with any flag gives the same answer.
-- **CSV, XML, EPUB, and legacy `.doc`/`.xls`.** Not supported; they fall through to the HTML
-  path, which does nothing useful with them. Say so rather than reporting an empty result.
+- **Legacy `.doc`/`.xls`/`.ppt`.** Refused by name with exit 18. Tell the user to re-save as
+  `.docx`/`.xlsx`; there is no flag that changes this.
 
 ## Route: decide from what you already have
 
@@ -93,6 +94,9 @@ Same command — `af get <url>` — dispatches on the bytes, not the extension:
 | docx | Markdown with the embedded images extracted and placed inline. |
 | xlsx | One GFM table per sheet, with formula **results** rather than formulas. Wide or long sheets are capped and the cap is reported. |
 | pptx | One section per slide, in order, **including speaker notes** — which routinely carry the argument the slide only gestures at. |
+| csv / tsv | A GFM table. Quoting is RFC 4180, so commas inside quoted fields survive. |
+| xml | An indented outline. No record shape is invented — an arbitrary XML document has none. |
+| epub | Chapters in **spine order**, with title, author and language. |
 | Video (~1750 sites) | Title, description, transcript with timestamps every ~30s, and threaded comments with like counts. |
 
 **Video is NOT YouTube-only.** af asks yt-dlp's own extractor table whether it knows the

@@ -62,6 +62,27 @@ export const STABLE_POLLS = 2;
  */
 const CLEARANCE_COOKIES = /^(cf_clearance|_abck|bm_sz|incap_ses_|visid_incap_|reese84|datadome)/i;
 
+/**
+ * Cookie names that mean "this browser is now someone".
+ *
+ * by design: a hint, not the test. The real signal below is that a BATCH of new cookies
+ * appeared and then stopped changing, which works on sites nobody put in this list — a
+ * name list alone would be a per-site table, which is the thing this file exists to avoid.
+ * These names just let the common cases finish a poll or two sooner.
+ */
+const IDENTITY_COOKIES =
+  /^(SESSDATA|bili_jct|DedeUserID|LOGIN_INFO|SAPISID|__Secure-\d*PSID|SID|sessionid|session_id|auth_token|li_at|remember_\w+|_session|access_token)/i;
+
+/**
+ * How many NEW cookies constitute "they signed in".
+ *
+ * by design: a batch, not one. Ordinary browsing sets a cookie or two — analytics, a
+ * consent banner, a theme preference — and treating any single new cookie as a login would
+ * close the window while the person was still on the form. A real sign-in writes several at
+ * once, because a session needs an id, a CSRF token and usually a user id.
+ */
+const IDENTITY_COOKIE_BATCH = 3;
+
 export type GateKind = 'auth' | 'challenge';
 
 export interface HandoffOutcome {
@@ -69,9 +90,35 @@ export interface HandoffOutcome {
   gate: GateKind | null;
   cleared: boolean;
   /** How we learned it finished — the honest provenance of `cleared`. */
-  reason: 'auto_detected' | 'clearance_cookie' | 'window_closed' | 'timeout' | 'no_gate_present';
+  reason:
+    | 'auto_detected'
+    | 'clearance_cookie'
+    | 'identity_cookies'
+    | 'window_closed'
+    | 'timeout'
+    | 'no_gate_present';
   elapsedMs: number;
   polls: number;
+}
+
+/**
+ * What `waitForGate` is waiting for.
+ *
+ * `clear_gate` — something is blocking the page and the person is removing it.
+ * `establish_session` — nothing is blocking the page and the person is signing in anyway.
+ *
+ * WHY THE SECOND MODE EXISTS: the first was the only one, and it is wrong for the most
+ * common reason anyone runs `af login`. bilibili and YouTube both serve their pages happily
+ * to anonymous callers and gate only the good parts — bilibili's subtitles show 登入可享,
+ * YouTube starts demanding an account after roughly ten requests. On those sites there is
+ * no gate to clear, so `clear_gate` returned `no_gate_present` immediately and saved a
+ * handful of anonymous cookies while the person was still typing their password.
+ */
+export type WaitMode = 'clear_gate' | 'establish_session';
+
+/** The gate a live page is presenting, or null. Exported so `af login` can pick its mode. */
+export async function classifyLiveGate(page: Page): Promise<GateKind | null> {
+  return gateOf(await classifyLive(page));
 }
 
 function gateOf(c: Classification): GateKind | null {
@@ -111,21 +158,26 @@ async function classifyLive(page: Page): Promise<Classification> {
 export async function waitForGate(
   ctx: BrowserContext,
   page: Page,
-  opts: { timeoutMs: number; onProgress?: (msg: string) => void },
+  opts: { timeoutMs: number; mode?: WaitMode; onProgress?: (msg: string) => void },
 ): Promise<HandoffOutcome> {
   const started = Date.now();
+  const mode = opts.mode ?? 'clear_gate';
   let polls = 0;
-
-  const initial = await classifyLive(page);
-  const gate = gateOf(initial);
-  if (!gate) {
-    // Nothing was blocking. Rule 1: do not spend a human on a page that already works.
-    return { gate: null, cleared: true, reason: 'no_gate_present', elapsedMs: Date.now() - started, polls };
-  }
 
   const cookieNames = async (): Promise<Set<string>> =>
     new Set((await ctx.cookies().catch(() => [])).map((c) => c.name));
   const before = await cookieNames();
+
+  const initial = await classifyLive(page);
+  const gate = gateOf(initial);
+  if (!gate && mode === 'clear_gate') {
+    // Nothing was blocking. Rule 1: do not spend a human on a page that already works.
+    return { gate: null, cleared: true, reason: 'no_gate_present', elapsedMs: Date.now() - started, polls };
+  }
+
+  if (mode === 'establish_session') {
+    return waitForSignIn(ctx, page, before, { timeoutMs: opts.timeoutMs, onProgress: opts.onProgress }, started);
+  }
 
   let closed = false;
   ctx.once('close', () => (closed = true));
@@ -165,6 +217,78 @@ export async function waitForGate(
     }
   }
   return { gate, cleared: false, reason: 'timeout', elapsedMs: Date.now() - started, polls };
+}
+
+/**
+ * Wait for a person to SIGN IN to a page that was never blocking them.
+ *
+ * by design: the signal is a batch of new cookies that then STOPS changing. A login writes
+ * several cookies at once and then settles; requiring the settle is what stops the window
+ * closing mid-redirect, while the site is still handing out the second half of the session.
+ *
+ * by design: the deadline is NOT a failure here. Someone may have signed in through a phone
+ * app scan, a passkey prompt or a slow 2FA, in a way that produced fewer cookies than the
+ * batch threshold — so on timeout the state is captured anyway and the reason says how it
+ * ended. Discarding a real session because the heuristic did not fire would be the worse
+ * error by far.
+ */
+async function waitForSignIn(
+  ctx: BrowserContext,
+  page: Page,
+  before: Set<string>,
+  opts: { timeoutMs: number; onProgress?: (msg: string) => void },
+  started: number,
+): Promise<HandoffOutcome> {
+  let polls = 0;
+  let closed = false;
+  ctx.once('close', () => (closed = true));
+  page.once('close', () => (closed = true));
+
+  let sawBatch = false;
+  let stable = 0;
+  let lastCount = before.size;
+
+  while (Date.now() - started < opts.timeoutMs) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    if (closed) {
+      // An explicit "I am done" — and unlike the gate case this is a SUCCESS, because the
+      // person closing the window after signing in is the normal way this ends.
+      return { gate: null, cleared: sawBatch, reason: 'window_closed', elapsedMs: Date.now() - started, polls };
+    }
+    polls += 1;
+
+    const now = await cookieNamesOf(ctx);
+    const fresh = [...now].filter((n) => !before.has(n));
+    const identityHit = fresh.some((n) => IDENTITY_COOKIES.test(n));
+
+    if (!sawBatch && (fresh.length >= IDENTITY_COOKIE_BATCH || identityHit)) {
+      sawBatch = true;
+      opts.onProgress?.(`signed in (${fresh.length} new cookies) — waiting for the session to settle`);
+    }
+    if (sawBatch) {
+      if (now.size === lastCount) {
+        stable += 1;
+        if (stable >= STABLE_POLLS) {
+          return { gate: null, cleared: true, reason: 'identity_cookies', elapsedMs: Date.now() - started, polls };
+        }
+      } else {
+        stable = 0;
+      }
+    }
+    lastCount = now.size;
+
+    if (polls % 25 === 0) {
+      opts.onProgress?.(
+        `waiting for you to sign in (${Math.round((Date.now() - started) / 1000)}s) — close the window when done`,
+      );
+    }
+  }
+  // Captured regardless: see the header.
+  return { gate: null, cleared: sawBatch, reason: 'timeout', elapsedMs: Date.now() - started, polls };
+}
+
+async function cookieNamesOf(ctx: BrowserContext): Promise<Set<string>> {
+  return new Set((await ctx.cookies().catch(() => [])).map((c) => c.name));
 }
 
 export interface CapturedState {

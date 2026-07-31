@@ -62,11 +62,36 @@ export function fillTemplate(
     const v = row[key];
     if (v === null || v === undefined) return whole;
     const s = String(v);
-    // encodeURIComponent would also escape `/`, which breaks the common case of a template
-    // interpolating an `owner/repo` path segment. Only characters that are illegal in a
-    // path are escaped.
-    return encode ? s.replace(/[\s?#[\]{}|\\^"'<>`%]/g, (c) => encodeURIComponent(c)) : s;
+    if (encode) {
+      // encodeURIComponent would also escape `/`, which breaks the common case of a
+      // template interpolating an `owner/repo` path segment. Only characters that are
+      // illegal in a path are escaped.
+      return s.replace(/[\s?#[\]{}|\\^"'<>`%]/g, (c) => encodeURIComponent(c));
+    }
+    // Display values are stripped of markup. Search APIs routinely return the query
+    // highlighted — bilibili answers with `<em class="keyword">推荐系统</em>` inside the
+    // title — and a title carrying raw tags is not a title. It is also third-party text
+    // travelling to a model, so removing markup narrows what it can do downstream.
+    return stripTags(s);
   });
+}
+
+/**
+ * Remove markup from a display value.
+ *
+ * by design: entities are decoded AFTER tags are removed, so a payload containing
+ * `&lt;script&gt;` cannot become a live tag by being unescaped into one.
+ */
+function stripTags(s: string): string {
+  return s
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Compact rendering used when the channel declares no snippetTemplate. */
@@ -98,9 +123,25 @@ export async function jsonApiSearch(
   query: string,
   limit: number,
   timeoutMs: number,
+  /**
+   * Cookies from a stored session for this host.
+   *
+   * WHY: `requiresSession` has been on the channel schema since it was written and nothing
+   * ever supplied cookies, so the flag only ever marked a channel degraded — it could not
+   * make one work. Measured on bilibili: its search endpoint answers normally for a few
+   * anonymous calls and then returns `{"code":0,"message":"OK","data":{"v_voucher":...}}`
+   * indefinitely — risk control, not an error, and not distinguishable from success by
+   * status code. A signed-in session is what clears it.
+   */
+  cookies?: Record<string, string>,
 ): Promise<JsonApiOutcome> {
   const url = expandQueryTemplate(ch.url, query, { limit });
-  const r = await transportFetch({ url, timeout: timeoutMs, includeRawHtml: true });
+  const r = await transportFetch({
+    url,
+    timeout: timeoutMs,
+    includeRawHtml: true,
+    ...(cookies && Object.keys(cookies).length ? { cookies } : {}),
+  });
   const body = r.rawHtml ?? '';
 
   if (!body) {
@@ -114,16 +155,38 @@ export async function jsonApiSearch(
     return { status: 'failed', results: [], error: 'not_json', requestedUrl: url };
   }
 
-  // An error payload can arrive with a 2xx, and an API that answers 500 carrying a 404
-  // message means "this endpoint does not exist" — measured on api.ossinsight.io. Neither
-  // is an empty result set, and calling them empty would tell a caller the thing they
-  // asked about does not exist.
-  const message = pluck(parsed, 'message');
-  if (typeof message === 'string' && message.length > 0) {
-    return { status: 'failed', results: [], error: `api_message:${message.slice(0, 120)}`, requestedUrl: url };
-  }
-
+  // by design: the ROWS are looked for first, and a `message` field only decides anything
+  // when they are absent. The earlier order treated any non-empty message as an error,
+  // which broke every API that reports success in words — bilibili answers
+  // `{"code":0,"message":"OK","data":{...}}`, and af rejected a perfectly good response
+  // because it said so politely.
   const rows = pluck(parsed, ch.itemsPath);
+  if (Array.isArray(rows) && rows.length > 0) {
+    // Rows are present; whatever the envelope says about itself is commentary.
+  } else if (pluck(parsed, 'data.v_voucher') !== undefined || pluck(parsed, 'v_voucher') !== undefined) {
+    // Named rather than reported as "no results": a risk-control voucher means the site
+    // decided this client needs to prove itself, and telling a caller "nothing matched"
+    // would send them to rewrite a query that was never the problem.
+    return {
+      status: 'failed',
+      results: [],
+      error: cookies
+        ? 'risk_control_voucher_despite_session'
+        : 'risk_control_voucher: this endpoint wants a signed-in session — run af login for this host',
+      requestedUrl: url,
+    };
+  } else {
+    // An error payload can arrive with a 2xx, and an API that answers 500 carrying a 404
+    // message means "this endpoint does not exist" — measured on api.ossinsight.io. Neither
+    // is an empty result set, and calling them empty would tell a caller the thing they
+    // asked about does not exist.
+    const code = pluck(parsed, 'code');
+    const message = pluck(parsed, 'message');
+    const failed = (typeof code === 'number' && code !== 0) || (code === undefined && typeof message === 'string' && message.length > 0);
+    if (failed && typeof message === 'string' && message.length > 0) {
+      return { status: 'failed', results: [], error: `api_message:${message.slice(0, 120)}`, requestedUrl: url };
+    }
+  }
   if (!Array.isArray(rows)) {
     return { status: 'failed', results: [], error: `itemsPath_missing:${ch.itemsPath}`, requestedUrl: url };
   }

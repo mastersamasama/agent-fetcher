@@ -15,7 +15,7 @@ export { mediaCapability, wellKnownMedia, WELL_KNOWN_MEDIA_HOSTS } from './capab
 export type { ReadOutcome, ReaderContext, ReaderFormat };
 
 /** Formats whose reader needs the raw bytes rather than a decoded string. */
-export const BINARY_FORMATS: ReaderFormat[] = ['pdf', 'docx', 'xlsx', 'pptx'];
+export const BINARY_FORMATS: ReaderFormat[] = ['pdf', 'docx', 'xlsx', 'pptx', 'epub'];
 
 /**
  * Does this URL need the binary transport?
@@ -28,7 +28,10 @@ export const BINARY_FORMATS: ReaderFormat[] = ['pdf', 'docx', 'xlsx', 'pptx'];
 export function needsBinaryFetch(url: string): boolean {
   try {
     const p = new URL(url).pathname.toLowerCase();
-    if (/\.(pdf|docx|xlsx|xlsm|pptx|odt|ods|odp)(?:$|[?#])/.test(p)) return true;
+    if (/\.(pdf|docx|xlsx|xlsm|pptx|epub|csv|tsv|xml|odt|ods|odp)(?:$|[?#])/.test(p)) return true;
+    // Legacy OLE2 formats: routed here so the reader can REFUSE them by name rather than
+    // letting the HTML path silently produce nonsense from a binary.
+    if (/\.(doc|xls|ppt)(?:$|[?#])/.test(p)) return true;
     // arxiv serves papers at /pdf/<id> with no extension at all, and it is the single most
     // common document URL in research.
     if (/\/pdf\/[\w.-]+$/.test(p)) return true;
@@ -58,16 +61,36 @@ export async function read(bytes: Uint8Array, ctx: ReaderContext, contentType?: 
       const { readPptx } = await import('./office.js');
       return readPptx(Buffer.from(bytes), ctx);
     }
+    case 'csv': {
+      const { readCsv } = await import('./structured-docs.js');
+      return readCsv(Buffer.from(bytes), ctx);
+    }
+    case 'xml': {
+      const { readXml } = await import('./structured-docs.js');
+      return readXml(Buffer.from(bytes), ctx);
+    }
+    case 'epub': {
+      const { readEpub } = await import('./structured-docs.js');
+      return readEpub(Buffer.from(bytes), ctx);
+    }
     case 'media': {
       const { readMedia } = await import('./media.js');
       return readMedia(ctx);
     }
-    default:
+    default: {
+      // A legacy OLE2 file reaches here as `html` (it matches no signature), and letting it
+      // through would hand the HTML path a binary to find an article in. Refused by name.
+      const head = Buffer.from(bytes.slice(0, 8));
+      if (head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0) {
+        const { LEGACY_OLE_ADVICE } = await import('./structured-docs.js');
+        throw new ReaderUnavailable('a legacy Office file (.doc/.xls/.ppt)', LEGACY_OLE_ADVICE);
+      }
       // html / json / text stay on the existing pipeline, which is where every property
       // this project asserts about extraction was measured.
       throw new ReaderUnavailable(
         `format ${s.format}`,
         'this format is handled by the HTML pipeline, not the reader layer',
       );
+    }
   }
 }

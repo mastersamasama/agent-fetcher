@@ -8,12 +8,14 @@
  * dedicated sub-object (JSON) or inside the nonce block (markdown), never beside
  * control fields.
  */
+import { join } from 'node:path';
 import { transportFetch } from '../transport/client.js';
 import { mergeResults, type ChannelReport, type RawResult } from '../retrieve/merge.js';
 import { AdaptorRegistry, channelName, implicitAdaptor, type Adaptor, type SearchChannel } from '../retrieve/registry.js';
 import { searxngSearch, nativeSearch, probeSearxng, emptyReport } from '../retrieve/channels.js';
 import { jsonApiSearch } from '../retrieve/jsonapi.js';
 import { buildRegistry } from '../retrieve/store.js';
+import { SessionVault } from '../store/sessions.js';
 import {
   braveSearch,
   ddgSearch,
@@ -140,6 +142,24 @@ async function keylessWithFailover(
   return { ...backup, engine: `${other}(failover_from_${first}:${primary.error ?? 'failed'})` };
 }
 
+/**
+ * Cookies stored for any host this adaptor covers.
+ *
+ * by design: the FIRST host with a session wins rather than merging every host's jar.
+ * Sending one site's credentials to another is the exact leak `cookiesForHost` exists to
+ * prevent, and an adaptor listing several hosts is normally one service.
+ */
+async function sessionCookiesFor(adaptor: Adaptor, cacheDir: string): Promise<Record<string, string> | undefined> {
+  const vault = new SessionVault(join(cacheDir, 'sessions'));
+  for (const host of adaptor.hosts) {
+    const stored = await vault.forHost(host);
+    if (!stored) continue;
+    const jar = SessionVault.cookiesForHost(stored, host);
+    if (Object.keys(jar).length > 0) return jar;
+  }
+  return undefined;
+}
+
 /** Below this many deduped results a channel has not "produced results". */
 export const DEFAULT_MIN_RESULTS = 3;
 
@@ -174,8 +194,14 @@ async function runChannel(
   }
 
   if (ch.kind === 'json_api') {
-    if (ch.requiresSession) return emptyReport(name, ch.kind, index, 'degraded', 'requires_session');
-    const r = await jsonApiSearch(ch, query, limit, 15000);
+    // A stored session is APPLIED rather than merely required. Some endpoints work
+    // anonymously until the site decides otherwise, so cookies are passed whenever they
+    // exist and the channel is only refused when it says it cannot work without them.
+    const cookies = await sessionCookiesFor(adaptor, cacheDir);
+    if (ch.requiresSession && !cookies) {
+      return emptyReport(name, ch.kind, index, 'degraded', 'requires_session: run af login for this host');
+    }
+    const r = await jsonApiSearch(ch, query, limit, 15000, cookies);
     return {
       name,
       kind: ch.kind,

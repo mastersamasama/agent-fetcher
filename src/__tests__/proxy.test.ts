@@ -290,14 +290,30 @@ describe('media capability — no hostname list', () => {
     expect(wellKnownMedia('https://example.com/article')).toBe(false);
   });
 
-  it('an adaptor declaration wins over any inference, in both directions', async () => {
-    const { mediaCapability } = await import('../read/capability.js');
-    const yes = await mediaCapability('https://anything.test/x', { cacheDir: '/nonexistent', adaptorDeclares: true });
-    expect(yes).toMatchObject({ isMedia: true, via: 'adaptor' });
+  it('honours a REFUSAL immediately — that direction is a hard override', async () => {
     // `false` is a STATEMENT — a site yt-dlp would match where the operator wants the
-    // article instead — not merely an absent opinion.
-    const no = await mediaCapability('https://www.youtube.com/watch?v=x', { cacheDir: '/nonexistent', adaptorDeclares: false });
+    // article instead — not merely an absent opinion. Refusing is always safe.
+    const { mediaCapability } = await import('../read/capability.js');
+    const no = await mediaCapability('https://www.youtube.com/watch?v=x', {
+      cacheDir: '/nonexistent',
+      adaptorDeclares: false,
+    });
     expect(no).toMatchObject({ isMedia: false, via: 'adaptor' });
+  });
+
+  it('does NOT let a host-wide `true` outrank a path-aware check', async () => {
+    // THE regression: the bilibili adaptor lists api.bilibili.com alongside the site, so a
+    // blanket host-wide `true` routed a SEARCH ENDPOINT to the media reader, which then
+    // reported it as "media with no text layer". yt-dlp would never match that URL, and
+    // its per-path answer is the more specific fact.
+    const { wellKnownMedia } = await import('../read/capability.js');
+    expect(wellKnownMedia('https://api.bilibili.com/x/web-interface/search')).toBe(false);
+    expect(wellKnownMedia('https://www.bilibili.com/video/BV1x')).toBe(true);
+  });
+
+  it('treats an /api/ path on a media host as not media', async () => {
+    const { wellKnownMedia } = await import('../read/capability.js');
+    expect(wellKnownMedia('https://www.youtube.com/api/stats/x')).toBe(false);
   });
 });
 
@@ -332,5 +348,91 @@ describe('adaptor description', () => {
   it('an implicit adaptor says what it is rather than leaving a blank', async () => {
     const { implicitAdaptor } = await import('../retrieve/registry.js');
     expect(implicitAdaptor('example.com').description).toContain('Unregistered');
+  });
+});
+
+describe('csv parsing — the failure a naive split has', () => {
+  it('keeps a comma that lives inside a quoted field', async () => {
+    const { parseDelimited } = await import('../read/structured-docs.js');
+    const rows = parseDelimited('name,quote\nAda,"hello, world"\n');
+    expect(rows[1]).toEqual(['Ada', 'hello, world']);
+  });
+
+  it('unescapes a doubled quote, which is how RFC 4180 spells one', async () => {
+    const { parseDelimited } = await import('../read/structured-docs.js');
+    expect(parseDelimited('a\n"she said ""hi"""\n')[1]).toEqual(['she said "hi"']);
+  });
+
+  it('sniffs the delimiter from the HEADER, not the whole file', async () => {
+    // Data containing semicolons must not outvote a comma-separated header.
+    const { sniffDelimiter } = await import('../read/structured-docs.js');
+    expect(sniffDelimiter('a,b,c\nx;y;z;w;v\n')).toBe(',');
+    expect(sniffDelimiter('a;b;c\nx,y\n')).toBe(';');
+    expect(sniffDelimiter('a\tb\tc\n')).toBe('\t');
+  });
+
+  it('falls back to a comma when the header has no delimiter at all', async () => {
+    const { sniffDelimiter } = await import('../read/structured-docs.js');
+    expect(sniffDelimiter('singlecolumn\nvalue\n')).toBe(',');
+  });
+});
+
+describe('format sniffing for the new readers', () => {
+  const u8 = (s: string): Uint8Array => new Uint8Array(Buffer.from(s, 'utf8'));
+
+  it('routes an xml document to the outline reader', async () => {
+    const { sniff } = await import('../read/sniff.js');
+    expect((await sniff(u8('<?xml version="1.0"?><note><to>x</to></note>'), 'https://x.test/f')).format).toBe('xml');
+  });
+
+  it('but keeps XHTML on the HTML path, where an article can be found', async () => {
+    // Both start with `<?xml`; the ROOT ELEMENT is what decides.
+    const { sniff } = await import('../read/sniff.js');
+    const xhtml = '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body>hi</body></html>';
+    expect((await sniff(u8(xhtml), 'https://x.test/p')).format).toBe('html');
+  });
+
+  it('recognises csv by extension', async () => {
+    const { sniff } = await import('../read/sniff.js');
+    expect((await sniff(u8('a,b\n1,2\n'), 'https://x.test/data.csv')).format).toBe('csv');
+  });
+
+  it('sends legacy office files to the binary path so they can be REFUSED by name', async () => {
+    // Left on the HTML path they would be handed to an article extractor as a binary.
+    const { needsBinaryFetch } = await import('../read/index.js');
+    for (const u of ['https://x.test/a.doc', 'https://x.test/a.xls', 'https://x.test/a.ppt']) {
+      expect(needsBinaryFetch(u), u).toBe(true);
+    }
+  });
+
+  it('covers the new formats in the binary path too', async () => {
+    const { needsBinaryFetch } = await import('../read/index.js');
+    for (const u of ['https://x.test/a.epub', 'https://x.test/a.csv', 'https://x.test/a.xml']) {
+      expect(needsBinaryFetch(u), u).toBe(true);
+    }
+  });
+});
+
+describe('json_api envelope handling', () => {
+  it('does not mistake a polite success message for an error', async () => {
+    // bilibili answers `{"code":0,"message":"OK","data":{...}}`; treating any non-empty
+    // message as an error rejected a perfectly good response.
+    const { pluck } = await import('../retrieve/jsonapi.js');
+    const body = { code: 0, message: 'OK', data: { result: [{ bvid: 'BV1' }] } };
+    expect(pluck(body, 'data.result')).toHaveLength(1);
+  });
+
+  it('strips search highlighting out of a title', async () => {
+    // bilibili returns `<em class="keyword">推荐系统</em>` inside the title.
+    const { fillTemplate } = await import('../retrieve/jsonapi.js');
+    const out = fillTemplate('{title}', { title: 'B站 <em class="keyword">推荐系统</em> 教程' });
+    expect(out).toBe('B站 推荐系统 教程');
+    expect(out).not.toContain('<');
+  });
+
+  it('decodes entities only after removing tags', async () => {
+    // Otherwise `&lt;script&gt;` would be unescaped into a live tag.
+    const { fillTemplate } = await import('../retrieve/jsonapi.js');
+    expect(fillTemplate('{t}', { t: '&lt;script&gt;alert(1)&lt;/script&gt;' })).toBe('<script>alert(1)</script>');
   });
 });

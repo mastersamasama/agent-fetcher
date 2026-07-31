@@ -17,7 +17,18 @@
 import type { AssetRecord } from '../transform/assets.js';
 import type { OutboundLink } from '../transform/links.js';
 
-export type ReaderFormat = 'html' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'media' | 'text';
+export type ReaderFormat =
+  | 'html'
+  | 'json'
+  | 'pdf'
+  | 'docx'
+  | 'xlsx'
+  | 'pptx'
+  | 'csv'
+  | 'xml'
+  | 'epub'
+  | 'media'
+  | 'text';
 
 export interface ReadOutcome {
   format: ReaderFormat;

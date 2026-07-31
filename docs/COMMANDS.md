@@ -56,7 +56,14 @@ Fetch and read one or more documents. Format is decided from the response bytes.
 | docx | OOXML `word/` part | mammoth | Embedded images extracted inline |
 | xlsx | OOXML `xl/` part | exceljs | One GFM table per sheet, formula **results** |
 | pptx | OOXML `ppt/` part | OOXML direct | One section per slide, **including speaker notes** |
-| Video | adaptor → yt-dlp extractor table | yt-dlp / caption-extractor | ~1750 sites |
+| csv / tsv | body shape, content-type or extension | delimited | RFC 4180 quoting; delimiter sniffed from the header line |
+| xml | `<?xml` root that is not xhtml | outline | Indented outline of elements, attributes and text — no invented record shape |
+| epub | `META-INF/container.xml` in the zip | epub | Chapters in **spine order**, plus title, author and language |
+| Video | adaptor → yt-dlp extractor table | yt-dlp / caption-extractor | ~1750 sites, not just YouTube |
+
+Legacy `.doc`, `.xls` and `.ppt` are **refused by name** with exit 18 and advice to re-save
+as the modern format. They are OLE2 binaries; a half-working reader would return plausible
+fragments the caller could not distinguish from the whole document.
 
 ---
 
@@ -90,7 +97,7 @@ Register a site as a named, searchable source.
 | `af adaptor ls [--json\|--markdown]` | Every registered adaptor with full channel definitions and any load `problems[]` |
 | `af adaptor add [<file.json>] [--json]` | Validate and store. Reads stdin when given no file |
 | `af adaptor rm <@label> [--json]` | Remove a user adaptor. Built-ins are shadowed, not deleted |
-| `af adaptor test <@label> [query] [--json]` | **Actually runs every channel.** Exits non-zero on failure |
+| `af adaptor test <@label> [query] [--json]` | **Actually runs every channel**, with the same stored session `af search` would use. Exits non-zero on failure |
 
 ### Adaptor fields
 
@@ -101,7 +108,7 @@ Register a site as a named, searchable source.
 | `label` | yes | Must start with `@` |
 | `hosts` | yes | Non-empty array |
 | `description` | no | **One line saying what this source is good for.** Written for an agent choosing between sources, not for a catalogue. Minimum 20 characters, or omit it |
-| `reads.media` | no | `true` forces the media reader, `false` forbids it. Omit to let yt-dlp's extractor table decide |
+| `reads.media` | no | `false` **forbids** the media reader outright. `true` is a **hint**, consulted only when yt-dlp has no opinion — an adaptor declares media against a host list, while yt-dlp inspects the path, and the path is the more specific fact |
 | `reads.langs` | no | Preferred subtitle languages for this source |
 | `search[]` | no | Channels, tried in order. Omitted means a `site:` fallback |
 | `transform.contentSelector` | no | Preferred, not mandatory: falls back to automatic extraction and records the fallback |

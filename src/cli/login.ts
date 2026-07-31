@@ -16,7 +16,7 @@ import { chromium } from 'patchright';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { browserAvailability, findChrome, loginProfileDir } from '../acquire/browser.js';
-import { waitForGate, captureState } from '../acquire/handoff.js';
+import { waitForGate, captureState, classifyLiveGate } from '../acquire/handoff.js';
 import { SessionVault, sessionIdFor, type StoredCookie, type StoredSession } from '../store/sessions.js';
 import { EXIT, afError } from '../contract/errors.js';
 import { loadConfig } from '../config.js';
@@ -98,24 +98,36 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
     // Watch the page instead of waiting for the person to tell us they finished. The
     // human's whole job is to sign in or clear the challenge; anything beyond that is
     // this tool making its own bookkeeping someone else's problem. See handoff.ts.
+    // by design: the mode is decided from the PAGE, not from a flag. A page that is
+    // blocking has a gate to clear; a page that is not is one the person wants to sign in
+    // to anyway — which is why they typed `af login` about a site that loads fine.
+    const preGate = await classifyLiveGate(page);
+    const mode = preGate === null ? 'establish_session' : 'clear_gate';
+    if (mode === 'establish_session') {
+      process.stderr.write('af: this page is not blocking you — waiting for you to sign in.\n');
+    }
     const outcome = await waitForGate(ctx, page, {
       timeoutMs: flags.waitSeconds * 1000,
+      mode,
       onProgress: (m) => process.stderr.write(`af: ${m}\n`),
     });
 
-    if (outcome.reason === 'no_gate_present') {
-      process.stderr.write('af: this page is not asking for a sign-in or a challenge.\n');
-    } else if (outcome.cleared) {
-      process.stderr.write(`af: ${outcome.gate} cleared in ${Math.round(outcome.elapsedMs / 1000)}s — closing.\n`);
+    if (outcome.cleared) {
+      // `gate` is null in establish_session mode, where nothing was blocking and the person
+      // simply signed in — saying "null cleared" there would be nonsense.
+      const what = outcome.gate ? `${outcome.gate} cleared` : 'signed in';
+      process.stderr.write(`af: ${what} in ${Math.round(outcome.elapsedMs / 1000)}s — saving and closing.\n`);
     }
 
     // Captured BEFORE the window closes: cookies must come from the live context (Chrome
     // 127+ App-Bound Encryption makes the on-disk store unreadable) and localStorage can
     // only be read from a page that still exists.
-    const state =
-      outcome.reason === 'window_closed'
-        ? { cookies: [] as StoredCookie[], origins: [] }
-        : await captureState(ctx, page);
+    // by design: captured even when the window was closed, PROVIDED something was seen.
+    // Closing the window after signing in is the normal way a person ends this, and the
+    // earlier version threw that session away — the one case where the command could leave
+    // someone worse off than not running it. `ctx.cookies()` still answers for a moment
+    // after the page goes, so this is attempted and simply yields nothing if it is too late.
+    const state = await captureState(ctx, page).catch(() => ({ cookies: [] as StoredCookie[], origins: [] }));
     const cookies: StoredCookie[] = state.cookies;
 
     const vault = new SessionVault(join(cfg.cacheDir, 'sessions'));

@@ -38,8 +38,17 @@ What you get:
   or wide sheets are capped and the cap is stated.
 - **pptx** — one section per slide, in order, **including speaker notes**.
 
+Also handled: **csv/tsv** (RFC 4180 quoting, delimiter sniffed from the header), **xml**
+(an indented outline — no record shape is invented, because an arbitrary XML document has
+none) and **epub** (chapters in spine order, which is the order the book declares; the
+zip's own order is usually alphabetical, so `chapter10` would come before `chapter2`).
+
 **A scanned document returns exit 23** and says it has no text layer. af has no OCR and does
 not pretend: it would rather tell you than hand you plausible wrong text.
+
+**Legacy `.doc`/`.xls`/`.ppt` are refused by name.** They are OLE2 binaries rather than
+zips. Open the file once and save it as `.docx`/`.xlsx` — one action, against a parser this
+project cannot validate.
 
 ## Read a video
 
@@ -118,6 +127,25 @@ failure and validation cannot see it.
 worth searching, so "Bilibili" is useless and "Chinese video platform; good for Mandarin
 tech talks and tutorials" is actionable. Under 20 characters is rejected, because a
 placeholder crowds out the honest "no description" signal.
+
+To add one to a source you already registered, re-add it with the field — `add` overwrites
+by `id`, so nothing else changes:
+
+```bash
+af adaptor ls --json | jq '.adaptors[] | select(.label=="@hn")'   # see what is stored
+# edit the definition, adding "description", then:
+af adaptor add /tmp/hn.json
+af adaptor ls --markdown                                          # every source and its purpose
+```
+
+`af adaptor ls --markdown` is the view worth keeping in front of an agent: one line per
+source saying what it is for.
+
+**A channel that needs a login** now works: `af search` and `af adaptor test` both apply a
+stored session for the adaptor's hosts. Measured on bilibili — its search endpoint answers a
+few anonymous calls and then returns a risk-control voucher indefinitely, which af names as
+such rather than reporting "no results". Run `af login <site> --i-am-a-human` once and the
+channel works.
 
 **Declaring a site as media** is only needed when yt-dlp does not already know it, or when
 it does and you want the article instead:

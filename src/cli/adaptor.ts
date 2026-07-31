@@ -11,6 +11,8 @@
  * provided.
  */
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { SessionVault } from '../store/sessions.js';
 import { transportFetch } from '../transport/client.js';
 import { AdaptorRegistry, channelName, expandQueryTemplate, type Adaptor } from '../retrieve/registry.js';
 import { nativeSearch, searxngSearch } from '../retrieve/channels.js';
@@ -240,7 +242,21 @@ export async function runAdaptorTest(label: string, query: string, asJson: boole
     } else if (ch.kind === 'json_api') {
       // Previously absent, so an adaptor whose only channel was json_api produced zero
       // checks and `af adaptor test` reported it as failing.
-      const r = await jsonApiSearch(ch, query, 5, 15000);
+      // The same cookies `af search` would use, so a channel that only works signed in
+      // does not pass its own test and then fail in use, or the reverse.
+      const vault = new SessionVault(join(cfg.cacheDir, 'sessions'));
+      let cookies: Record<string, string> | undefined;
+      for (const h of a.hosts) {
+        const stored = await vault.forHost(h);
+        if (stored) {
+          const jar = SessionVault.cookiesForHost(stored, h);
+          if (Object.keys(jar).length > 0) {
+            cookies = jar;
+            break;
+          }
+        }
+      }
+      const r = await jsonApiSearch(ch, query, 5, 15000, cookies);
       const good = r.results.filter((x) => x.url && x.title);
       checks.push({
         channel: name,

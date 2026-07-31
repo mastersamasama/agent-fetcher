@@ -68,7 +68,8 @@ an accident.
 
 ## What it does
 
-**Reads** — web pages, JSON APIs, PDF, docx, xlsx, pptx, and video (transcripts, comments).
+**Reads** — web pages, JSON APIs, PDF, docx, xlsx, pptx, csv, xml, epub, and video
+(transcripts, comments).
 Format is decided from the *bytes*, not the extension, so `arxiv.org/pdf/1706.03762` is
 recognised as a PDF despite having no extension.
 
@@ -89,8 +90,9 @@ subscription, with per-target reachability testing.
 ## Honest limitations
 
 - **No OCR.** A scanned PDF returns exit 23 and says so. It does not guess.
-- **No CSV, XML, EPUB, or legacy `.doc`/`.xls`.** Those formats fall through to the HTML
-  path, which will not do anything useful with them.
+- **No legacy `.doc`/`.xls`/`.ppt`.** Those are OLE2 binaries, not zips, and the npm
+  options are unmaintained. af refuses them by name and tells you to save as `.docx`/`.xlsx`
+  — one action for you, against a parser this project could not validate.
 - **YouTube needs a session in practice.** A clean exit works for about ten requests before
   YouTube demands a signed-in account. `af login` is the fix; a proxy alone is not.
 - **No linter configured.** TypeScript strict mode carries the load. `npm test` and

@@ -12,10 +12,19 @@
  * matches nothing but the generic fallback (which is excluded, since "generic" means yt-dlp
  * would try to scrape a video out of a web page — precisely what af's HTML pipeline is for).
  *
- * Order of authority, most specific first:
- *   1. an adaptor's declared capability — the operator's explicit statement wins
- *   2. yt-dlp's extractor table — free, current, and covers everything
- *   3. no
+ * THE TWO DIRECTIONS ARE NOT SYMMETRIC, and getting that wrong caused a real failure.
+ *
+ *   `reads.media: false` is a HARD override. It says "never treat this host as media", and
+ *   refusing is always safe — the URL just goes down the normal path.
+ *
+ *   `reads.media: true` is a HINT, not an override. An adaptor declares media against a
+ *   HOST LIST, while yt-dlp's `suitable()` inspects the PATH — and the path is the more
+ *   specific fact. Measured: the bilibili adaptor lists `api.bilibili.com` alongside the
+ *   site, so a blanket host-wide `true` routed `api.bilibili.com/x/web-interface/search`
+ *   to the media reader, which reported a search endpoint as "media with no text layer".
+ *   yt-dlp would never have matched that URL. So `true` only decides when yt-dlp has no
+ *   opinion — a site it does not know yet — which is the only case an adaptor can know
+ *   something the extractor table does not.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -97,9 +106,8 @@ export async function mediaCapability(
   url: string,
   opts: { cacheDir: string; adaptorDeclares?: boolean | undefined },
 ): Promise<MediaCapability> {
-  if (opts.adaptorDeclares === true) return { isMedia: true, via: 'adaptor', extractor: null };
-  // An adaptor that explicitly says `media: false` is a statement, not an absence: a site
-  // where yt-dlp would match but the operator wants the HTML article instead.
+  // A refusal is honoured immediately: it is a statement, not an absence — a site where
+  // yt-dlp would match but the operator wants the HTML article instead.
   if (opts.adaptorDeclares === false) return { isMedia: false, via: 'adaptor', extractor: null };
 
   let host: string;
@@ -122,15 +130,46 @@ export async function mediaCapability(
   }
 
   const extractor = await askYtDlp(url);
-  cache.hosts[host] = extractor;
-  cache.written_at = new Date().toISOString();
-  try {
-    await mkdir(opts.cacheDir, { recursive: true });
-    await writeFile(path, JSON.stringify(cache, null, 2), 'utf8');
-  } catch {
-    // A cache that cannot be written is a performance problem, not a correctness one.
+  // NOT cached when yt-dlp is absent: a null from "python is missing" would otherwise be
+  // written down as "this host has no media" and never re-checked after yt-dlp is
+  // installed. `askYtDlp` cannot tell those apart, so a host is only recorded once an
+  // answer was actually computed for it.
+  if (extractor !== null || (await ytDlpPresent())) {
+    cache.hosts[host] = extractor;
+    cache.written_at = new Date().toISOString();
+    try {
+      await mkdir(opts.cacheDir, { recursive: true });
+      await writeFile(path, JSON.stringify(cache, null, 2), 'utf8');
+    } catch {
+      // A cache that cannot be written is a performance problem, not a correctness one.
+    }
   }
-  return { isMedia: extractor !== null, via: 'yt_dlp_extractor', extractor };
+  if (extractor !== null) return { isMedia: true, via: 'yt_dlp_extractor', extractor };
+
+  // yt-dlp had no opinion. Only now does a host-wide declaration decide — see the header
+  // for why `true` cannot outrank a path-aware check.
+  if (opts.adaptorDeclares === true) return { isMedia: true, via: 'adaptor', extractor: null };
+  return { isMedia: false, via: 'yt_dlp_extractor', extractor: null };
+}
+
+/** Whether yt-dlp answered at all, distinguishing "no match" from "not installed". */
+async function ytDlpPresent(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn('python', ['-c', 'import yt_dlp'], { windowsHide: true });
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(false);
+    }, 10000);
+    timer.unref();
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+  });
 }
 
 /**
@@ -156,8 +195,15 @@ export const WELL_KNOWN_MEDIA_HOSTS = new Set([
 
 export function wellKnownMedia(url: string): boolean {
   try {
-    const h = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
-    return WELL_KNOWN_MEDIA_HOSTS.has(h);
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (!WELL_KNOWN_MEDIA_HOSTS.has(h)) return false;
+    // by design: an API subdomain or an /api/ path is never a video page, however
+    // media-shaped the host is. bilibili serves both from names one character apart, and
+    // sending a search endpoint to the media reader reports it as "media with no text".
+    if (/^api\./.test(u.hostname.toLowerCase())) return false;
+    if (/^\/(?:api|x)\//.test(u.pathname)) return false;
+    return true;
   } catch {
     return false;
   }

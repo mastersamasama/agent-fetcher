@@ -56,13 +56,26 @@ export async function sniff(bytes: Uint8Array, url: string, contentType?: string
       if (names.some((n) => n.startsWith('word/'))) return { format: 'docx', via: 'ooxml_part' };
       if (names.some((n) => n.startsWith('xl/'))) return { format: 'xlsx', via: 'ooxml_part' };
       if (names.some((n) => n.startsWith('ppt/'))) return { format: 'pptx', via: 'ooxml_part' };
+      // An epub is a zip whose mimetype part says so — checked here because it shares the
+      // signature with the OOXML formats and would otherwise fall through to HTML.
+      if (names.includes('META-INF/container.xml') || names.includes('mimetype')) {
+        const mt = await zip.files['mimetype']?.async('string').catch(() => '');
+        if (names.includes('META-INF/container.xml') || (mt ?? '').includes('epub')) {
+          return { format: 'epub', via: 'ooxml_part' };
+        }
+      }
     } catch {
       // A zip we cannot open is not an office document as far as this is concerned.
     }
   }
 
   const head = Buffer.from(bytes.slice(0, 512)).toString('utf8').trimStart();
-  if (/^<(!doctype html|html|\?xml)/i.test(head)) return { format: 'html', via: 'body_shape' };
+  if (/^<(!doctype html|html)/i.test(head)) return { format: 'html', via: 'body_shape' };
+  // XML before HTML: `<?xml` also opens an XHTML page, so the ROOT ELEMENT decides. An
+  // xhtml root belongs on the HTML path, which knows how to find an article in it.
+  if (/^<\?xml/i.test(head)) {
+    return /<html[\s>]/i.test(head) ? { format: 'html', via: 'body_shape' } : { format: 'xml', via: 'body_shape' };
+  }
   if (/^[[{]/.test(head)) {
     // Confirmed by parsing rather than by the first character: `{` also opens plenty of
     // template languages, and calling a page JSON routes it away from extraction entirely.
@@ -82,6 +95,9 @@ export async function sniff(bytes: Uint8Array, url: string, contentType?: string
     if (ct.includes('wordprocessingml')) return { format: 'docx', via: 'content_type' };
     if (ct.includes('spreadsheetml')) return { format: 'xlsx', via: 'content_type' };
     if (ct.includes('presentationml')) return { format: 'pptx', via: 'content_type' };
+    if (ct.includes('epub')) return { format: 'epub', via: 'content_type' };
+    if (ct.includes('csv') || ct.includes('tab-separated')) return { format: 'csv', via: 'content_type' };
+    if (ct.includes('xml')) return { format: 'xml', via: 'content_type' };
     if (ct.startsWith('text/')) return { format: 'text', via: 'content_type' };
   }
 
@@ -91,6 +107,9 @@ export async function sniff(bytes: Uint8Array, url: string, contentType?: string
     if (p.endsWith('.docx')) return { format: 'docx', via: 'url' };
     if (p.endsWith('.xlsx') || p.endsWith('.xlsm')) return { format: 'xlsx', via: 'url' };
     if (p.endsWith('.pptx')) return { format: 'pptx', via: 'url' };
+    if (p.endsWith('.epub')) return { format: 'epub', via: 'url' };
+    if (p.endsWith('.csv') || p.endsWith('.tsv')) return { format: 'csv', via: 'url' };
+    if (p.endsWith('.xml')) return { format: 'xml', via: 'url' };
   } catch {
     /* not a url */
   }
