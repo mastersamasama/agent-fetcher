@@ -71,12 +71,21 @@ const EMPTY: TransportResult = {
   rawHtmlSalvaged: false,
 };
 
-export async function transportFetch(req: WorkerRequest): Promise<TransportResult> {
+/**
+ * Fetch a body as BYTES.
+ *
+ * by design: a separate function, not a flag on transportFetch. The two return genuinely
+ * different things — one an extracted document, the other raw bytes — and a single function
+ * whose return type depended on a boolean would push that branch into every caller.
+ */
+
+/** One child process, one JSON line. Shared so both entry points behave identically. */
+async function runWorker(req: WorkerRequest): Promise<string> {
   const payload = Buffer.from(JSON.stringify(req), 'utf8').toString('base64');
   // The wall clock allows for Node startup on top of the request's own timeout.
   const hardLimit = req.timeout + 10_000;
 
-  const stdout = await new Promise<string>((resolve) => {
+  return new Promise<string>((resolve) => {
     const child = spawn(process.execPath, [workerPath(), payload], {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -101,6 +110,34 @@ export async function transportFetch(req: WorkerRequest): Promise<TransportResul
     child.on('close', finish);
     child.on('error', finish);
   });
+
+}
+
+export async function transportFetchBinary(
+  req: Omit<WorkerRequest, 'binary' | 'includeRawHtml'>,
+): Promise<{ ok: boolean; bytes: Buffer; contentType: string | null; status: number | null; error: string | null }> {
+  const stdout = await runWorker({ ...req, binary: true });
+  if (!stdout.trim()) return { ok: false, bytes: Buffer.alloc(0), contentType: null, status: null, error: 'transport_no_output' };
+  let parsed: WorkerResponse;
+  try {
+    parsed = JSON.parse(stdout) as WorkerResponse;
+  } catch {
+    return { ok: false, bytes: Buffer.alloc(0), contentType: null, status: null, error: 'transport_bad_output' };
+  }
+  if (!parsed.ok || !parsed.bodyBase64) {
+    return { ok: false, bytes: Buffer.alloc(0), contentType: null, status: parsed.status ?? null, error: parsed.threw ?? 'transport_failed' };
+  }
+  return {
+    ok: true,
+    bytes: Buffer.from(parsed.bodyBase64, 'base64'),
+    contentType: parsed.contentType ?? null,
+    status: parsed.status ?? null,
+    error: null,
+  };
+}
+
+export async function transportFetch(req: WorkerRequest): Promise<TransportResult> {
+  const stdout = await runWorker(req);
 
   if (!stdout.trim()) return { ...EMPTY, url: req.url, error: 'transport_no_output' };
 

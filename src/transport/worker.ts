@@ -28,6 +28,16 @@ export interface WorkerRequest {
   preset?: string;
   proxy?: string;
   cookies?: Record<string, string>;
+  /**
+   * Return the response BODY AS BYTES (base64) instead of running the HTML pipeline.
+   *
+   * by design: a separate mode rather than always returning bytes. Upstream's extraction
+   * is genuinely useful for HTML and comes free with the same request; but it decodes the
+   * body as text, and a PDF or a docx put through that is corrupted beyond recovery — the
+   * bytes are not recoverable from the mangled string, so this has to be decided before
+   * the request, not after.
+   */
+  binary?: boolean;
 }
 
 export interface WorkerResponse {
@@ -40,6 +50,11 @@ export interface WorkerResponse {
    * parent can tell a body the extractor accepted from one it never saw.
    */
   salvagedHtml?: string;
+  /** Base64 body, present only when the request asked for `binary`. */
+  bodyBase64?: string;
+  /** The response's declared content type, which only the binary path can observe. */
+  contentType?: string | null;
+  status?: number;
 }
 
 /**
@@ -130,6 +145,48 @@ async function main(): Promise<void> {
   }
 
   try {
+    if (req.binary) {
+      // Straight to httpcloak: the same TLS fingerprint as every other request, without
+      // the text decoding that would destroy a binary body.
+      const { resolvePreset } = await import('@teng-lin/agent-fetch');
+      const httpcloak = (await import('httpcloak')).default as {
+        Session: new (o: Record<string, unknown>) => {
+          get: (u: string, o?: Record<string, unknown>) => Promise<{
+            statusCode: number;
+            headers: Record<string, string>;
+            body: Buffer;
+          }>;
+          close: () => void;
+        };
+      };
+      const session = new httpcloak.Session({
+        preset: req.preset ?? resolvePreset(req.url),
+        ...(req.proxy ? { proxy: req.proxy } : {}),
+        timeout: Math.max(1, Math.ceil(req.timeout / 1000)),
+      });
+      try {
+        const res = await session.get(req.url, {
+          ...(req.cookies && Object.keys(req.cookies).length ? { cookies: req.cookies } : {}),
+        });
+        const ct = res.headers['content-type'] ?? res.headers['Content-Type'] ?? null;
+        process.stdout.write(
+          JSON.stringify({
+            ok: true,
+            bodyBase64: Buffer.from(res.body).toString('base64'),
+            contentType: Array.isArray(ct) ? ct[0] : ct,
+            status: res.statusCode,
+          } satisfies WorkerResponse),
+        );
+      } finally {
+        try {
+          session.close();
+        } catch {
+          /* best effort, as everywhere else here */
+        }
+      }
+      return;
+    }
+
     const { httpFetch, closeAllSessions } = await import('@teng-lin/agent-fetch');
     const result = await httpFetch(req.url, {
       timeout: req.timeout,

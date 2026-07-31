@@ -1,0 +1,72 @@
+/**
+ * Reader dispatch.
+ *
+ * by design: the format is decided from the BYTES, and the bytes are fetched once. An
+ * earlier shape fetched as text, discovered the format was binary, and refetched — which
+ * doubles the request against a rate-limited host to learn something the first response
+ * already contained.
+ */
+import { sniff, isMediaUrl } from './sniff.js';
+import type { ReadOutcome, ReaderContext, ReaderFormat } from './types.js';
+import { ReaderUnavailable } from './types.js';
+
+export { sniff, isMediaUrl, ReaderUnavailable };
+export type { ReadOutcome, ReaderContext, ReaderFormat };
+
+/** Formats whose reader needs the raw bytes rather than a decoded string. */
+export const BINARY_FORMATS: ReaderFormat[] = ['pdf', 'docx', 'xlsx', 'pptx'];
+
+/**
+ * Does this URL need the binary transport?
+ *
+ * by design: decided BEFORE the request, from the URL alone, because the text transport
+ * mangles a binary body irreversibly — there is no recovering the bytes afterwards. The
+ * test is deliberately generous: a false positive costs the upstream HTML extraction (which
+ * `readHtml` does not need), while a false negative corrupts the document.
+ */
+export function needsBinaryFetch(url: string): boolean {
+  try {
+    const p = new URL(url).pathname.toLowerCase();
+    if (/\.(pdf|docx|xlsx|xlsm|pptx|odt|ods|odp)(?:$|[?#])/.test(p)) return true;
+    // arxiv serves papers at /pdf/<id> with no extension at all, and it is the single most
+    // common document URL in research.
+    if (/\/pdf\/[\w.-]+$/.test(p)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function read(bytes: Uint8Array, ctx: ReaderContext, contentType?: string | null): Promise<ReadOutcome> {
+  const s = await sniff(bytes, ctx.sourceUrl, contentType);
+
+  switch (s.format) {
+    case 'pdf': {
+      const { readPdf } = await import('./pdf.js');
+      return readPdf(bytes, ctx);
+    }
+    case 'docx': {
+      const { readDocx } = await import('./office.js');
+      return readDocx(Buffer.from(bytes), ctx);
+    }
+    case 'xlsx': {
+      const { readXlsx } = await import('./office.js');
+      return readXlsx(Buffer.from(bytes), ctx);
+    }
+    case 'pptx': {
+      const { readPptx } = await import('./office.js');
+      return readPptx(Buffer.from(bytes), ctx);
+    }
+    case 'media': {
+      const { readMedia } = await import('./media.js');
+      return readMedia(ctx);
+    }
+    default:
+      // html / json / text stay on the existing pipeline, which is where every property
+      // this project asserts about extraction was measured.
+      throw new ReaderUnavailable(
+        `format ${s.format}`,
+        'this format is handled by the HTML pipeline, not the reader layer',
+      );
+  }
+}

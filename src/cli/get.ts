@@ -15,11 +15,12 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { transportFetch } from '../transport/client.js';
+import { transportFetch, transportFetchBinary } from '../transport/client.js';
 import { downloadAssets } from '../transform/download.js';
 import { countsOf, docId, type AssetManifest } from '../transform/assets.js';
 import { rankForCrawl } from '../transform/links.js';
 import { detectStructured, renderStructured } from '../transform/structured.js';
+import { needsBinaryFetch, isMediaUrl } from '../read/index.js';
 import { declaredCharset, suspectsLegacyMisdecode, mojibakeRatio } from '../transform/charset.js';
 import { acquire } from '../acquire/orchestrate.js';
 import { ExitPool } from '../acquire/persona.js';
@@ -56,6 +57,10 @@ export interface GetFlags {
   jsonl: boolean;
   /** How many ranked links to emit. 0 omits the list but keeps the total. */
   linkLimit: number;
+  /** Preferred subtitle languages for the media reader, most wanted first. */
+  langs?: string[] | undefined;
+  /** 0 disables the comment fetch, which is the slowest part of a media read. */
+  maxComments?: number | undefined;
   sessionId?: string | undefined;
   /** Ceiling on the transport axis. `http` pins the cheap stage. */
   stage: 'auto' | 'http' | 'browser' | 'stealth';
@@ -264,6 +269,14 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       : {}),
   };
   const limiter = new HostLimiter(join(cfg.cacheDir, 'limiter'), policy);
+  // Resolved before the reader branch as well as the ladder: a document behind a
+  // geo-restriction needs the same exit an article would.
+  const resolvedProxyForReader = await resolveProxy({
+    mode: cfg.proxy.mode,
+    mixedPort: cfg.proxy.mixedPort,
+    explicit: flags.proxy,
+  });
+
   const slot = await limiter.acquire(host, Math.min(deadline, 10_000), deadline + 5000);
   if (!slot.ok) {
     emitFlagged(
@@ -278,6 +291,191 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       ),
     );
     return EXIT.RATE_LIMITED;
+  }
+
+  // ---- reader layer ------------------------------------------------------
+  //
+  // by design: BEFORE the cache and the acquisition ladder. Those two exist to obtain and
+  // re-obtain HTML; a PDF has no client-rendered variant to escalate to and a YouTube page
+  // has no article, so putting a document through the ladder spends the browser and stealth
+  // stages to arrive at the same bytes. Measured before this branch existed: a PDF fetch
+  // opened a real Chrome window on the way to failing.
+  //
+  // by design: the format is decided from the URL here, not from the bytes, because the
+  // TEXT transport corrupts a binary body irreversibly — there is no recovering it after
+  // the fact, so the choice has to be made before the request.
+  if (needsBinaryFetch(url) || isMediaUrl(url)) {
+    // A PDF behind a login is as common as an article behind one, so the stored session
+    // is applied here too rather than only on the HTML path.
+    let readerCookies: Record<string, string> | undefined;
+    if (flags.sessionId) {
+      const stored = await new SessionVault(join(cfg.cacheDir, 'sessions')).load(flags.sessionId);
+      if (stored) readerCookies = SessionVault.cookiesForHost(stored, host);
+    }
+    const readerCtx = {
+      sourceUrl: url,
+      assetsDir: join(cfg.assetsDir, id),
+      deadlineMs: deadline,
+      proxy: resolvedProxyForReader?.url ?? undefined,
+    };
+    try {
+      let outcome;
+      if (isMediaUrl(url)) {
+        const { readMedia } = await import('../read/media.js');
+        outcome = await readMedia(readerCtx, { langs: flags.langs ?? ['en'], maxComments: flags.maxComments ?? 50 });
+      } else {
+        const bin = await transportFetchBinary({
+          url,
+          timeout: deadline,
+          ...(readerCtx.proxy ? { proxy: readerCtx.proxy } : {}),
+          ...(readerCookies && Object.keys(readerCookies).length ? { cookies: readerCookies } : {}),
+        });
+        if (!bin.ok || bin.bytes.length === 0) {
+          emitFlagged(
+            afError('NETWORK', 'The document could not be fetched.', { status: bin.status, detail: bin.error }, {
+              human: 'Check the URL and try again.',
+              agent: 'No bytes were received, so no format could be determined. This is a transport failure, not an extraction one.',
+            }),
+          );
+          return EXIT.NETWORK;
+        }
+        const { read } = await import('../read/index.js');
+        outcome = await read(bin.bytes, readerCtx, bin.contentType);
+      }
+
+      if (outcome.emptyReason === 'no_text_layer') {
+        emitFlagged(
+          afError(
+            'UNSUPPORTED_FORMAT',
+            `This ${outcome.format} has no text layer, so there is nothing to extract.`,
+            { format: outcome.format, reader: outcome.reader, ...outcome.meta },
+            {
+              human: 'It is probably a scan or an image-only file. Open it in a viewer.',
+              agent:
+                'The format was read correctly and contains no text — a scan, or a deck of pictures. OCR is deliberately not built into af, so retrying with any flag produces the same result. Report it and move on.',
+            },
+          ),
+        );
+        return EXIT.UNSUPPORTED_FORMAT;
+      }
+
+      const truncated = flags.full
+        ? { text: outcome.markdown, dropped: 0 }
+        : truncateAtBlock(outcome.markdown, flags.maxChars ?? cfg.defaults.previewChars);
+      const nonce = newNonce();
+      const manifest: AssetManifest = {
+        schema_version: 1,
+        doc_id: id,
+        source_url: url,
+        final_url: url,
+        fetch_context: { referer: url, user_agent: null, proxy: readerCtx.proxy ?? null },
+        assets: outcome.assets,
+        counts: countsOf(outcome.assets),
+      };
+      let manifestPath: string | null = null;
+      if (outcome.assets.length > 0) {
+        await mkdir(join(cfg.assetsDir, id), { recursive: true });
+        manifestPath = join(cfg.assetsDir, id, 'assets.json');
+        await writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+      }
+
+      const res: AfSuccess = {
+        ok: true,
+        contract_version: CONTRACT_VERSION,
+        doc_id: id,
+        url,
+        final_url: url,
+        content_nonce: nonce,
+        page_derived: {
+          title: sanitisePageString(outcome.title),
+          lang: sanitisePageString(outcome.lang, 20),
+          byline: sanitisePageString(outcome.byline, 120),
+        },
+        content_md: truncated.text,
+        provenance: {
+          stage_used: 'reader',
+          attempts: [
+            {
+              stage: 'reader' as const,
+              exit: 'direct',
+              result: 'ok' as const,
+              reason: outcome.reader,
+              persona_applied: 'none' as const,
+              persona_id: 'reader',
+              tookMs: Date.now() - started,
+            },
+          ],
+          identity_axis: 'degenerate',
+          exit_pool_size: 1,
+          ladder_start: { stage: 'http', reason: 'reader_layer', clamped: false },
+          proxy: {
+            mode: resolvedProxyForReader?.mode ?? 'direct',
+            node: resolvedProxyForReader?.url ?? null,
+            detail: resolvedProxyForReader?.detail ?? 'reader layer',
+            pool_size: 1,
+          },
+          cache: { hit: false, cached_at: null, age_seconds: null },
+          robots: { decision: robotsVerdict.decision, source: robotsVerdict.source },
+          // The concrete implementation, so a caller can tell mupdf output from mammoth
+          // output without inspecting the markdown.
+          extractor: `${outcome.format}:${outcome.reader}`,
+          extractor_selection_reason: 'format_dispatch',
+          extractor_candidates: [],
+          charset: null,
+          charset_source: null,
+          mojibake_ratio: 0,
+
+          // No browser ran, so there is no UA to observe. Reported as null rather than as a
+          // fabricated string, since this field exists to record what was actually sent.
+          observed_user_agent: null,
+          fetched_at: new Date(started).toISOString(),
+          latency_ms: Date.now() - started,
+        },
+        assets: {
+          manifest_path: manifestPath,
+          counts: manifest.counts,
+          uncapturable_figures: 0,
+        },
+        links: {
+          total: outcome.links.length,
+          items: rankForCrawl(outcome.links)
+            .slice(0, flags.linkLimit)
+            .map((l) => ({ url: l.url, text: sanitisePageString(l.text), scope: l.scope, kind: l.kind, position: l.position })),
+          truncated: outcome.links.length > flags.linkLimit,
+        },
+        degraded: false,
+        degradation: null,
+        truncation: {
+          mode: flags.full ? 'full' : flags.maxChars ? 'max_chars' : 'preview',
+          kept_chars: truncated.text.length,
+          dropped_chars: truncated.dropped,
+          how_to_get_full: `af get ${url} --full`,
+        },
+      };
+      process.stdout.write(
+        flags.jsonl ? JSON.stringify(res) + '\n' : flags.json ? JSON.stringify(res, null, 2) + '\n' : renderMarkdown(res),
+      );
+      return EXIT.OK;
+    } catch (e) {
+      const un = e as { name?: string; what?: string; remediation?: string };
+      if (un?.name === 'ReaderUnavailable') {
+        emitFlagged(
+          afError('TIER_UNAVAILABLE', `Cannot read this: ${un.what}.`, { detail: un.remediation ?? null }, {
+            human: un.remediation ?? 'Install the missing dependency.',
+            agent:
+              'A reader dependency or the exit IP prevented this read. evidence.detail names which; retrying unchanged will not help.',
+          }),
+        );
+        return EXIT.TIER_UNAVAILABLE;
+      }
+      emitFlagged(
+        afError('EXTRACTION_EMPTY', 'The reader failed on this document.', { detail: String(e).slice(0, 200) }, {
+          human: 'The file may be corrupt or an unsupported variant.',
+          agent: 'The format was recognised but its reader threw. Do not retry with a different stage; the bytes are the same.',
+        }),
+      );
+      return EXIT.EXTRACTION_EMPTY;
+    }
   }
 
   const cache = new DocumentCache(join(cfg.cacheDir, 'docs'), cfg.defaults.htmlTtlSeconds);

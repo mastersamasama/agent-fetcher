@@ -23,7 +23,15 @@ export function newNonce(): string {
 }
 
 export interface Provenance {
-  stage_used: 'http' | 'browser' | 'stealth';
+  /**
+   * `reader` means the reader layer handled it — a PDF, an office document, a video.
+   *
+   * by design: a peer of the transport stages, not a fourth rung of the ladder. Those three
+   * are increasingly expensive ways to obtain HTML and escalate into one another; the reader
+   * layer answers a different question (what IS this) and never escalates, because no
+   * browser turns a PDF into an article.
+   */
+  stage_used: 'http' | 'browser' | 'stealth' | 'reader';
   attempts: Array<{
     stage: string;
     exit: string;
