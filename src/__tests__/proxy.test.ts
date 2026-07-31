@@ -237,3 +237,100 @@ describe('describeShape stays useful on reader meta', () => {
     expect(describeShape({ pages: 15, figures: 3 })).toContain('pages');
   });
 });
+
+describe('subtitle track dispatch — a track is not always a transcript', () => {
+  it('parses WebVTT as a transcript', async () => {
+    const { parseTrack } = await import('../read/subtitles.js');
+    const t = parseTrack('a.en.vtt', 'WEBVTT\n\n00:00:04.220 --> 00:00:05.400\nThis is a 3.\n')!;
+    expect(t.kind).toBe('transcript');
+    expect(t.heading).toBe('Transcript');
+    expect(t.markdown).toContain('This is a 3.');
+  });
+
+  it('parses danmaku as AUDIENCE COMMENTS, not as a transcript', async () => {
+    // Measured on bilibili: the only anonymous track is `danmaku`, 600 XML entries of the
+    // audience talking over the video. Labelling it "Transcript" answers "what does this
+    // video say" with "what did people shout at it", which is a different question.
+    const { parseTrack } = await import('../read/subtitles.js');
+    const xml = '<i><d p="83.605,5,25,1,1,0,x,1,10">確實換了份工作</d><d p="0.95,5,25,1,1,0,y,2,10">再来一遍吧</d></i>';
+    const t = parseTrack('v.danmaku.xml', xml)!;
+    expect(t.kind).toBe('audience_comments');
+    expect(t.heading).toContain('danmaku');
+    expect(t.format).toBe('danmaku');
+  });
+
+  it('sorts danmaku by video time, not by post order', async () => {
+    // It arrives in the order it was POSTED; unsorted it is not a timeline of anything.
+    const { parseDanmaku } = await import('../read/subtitles.js');
+    const xml = '<i><d p="83.6,5,25,1,1,0,x,1,10">later</d><d p="0.9,5,25,1,1,0,y,2,10">first</d></i>';
+    expect(parseDanmaku(xml).map((c) => c.text)).toEqual(['first', 'later']);
+  });
+
+  it('detects the format from the bytes, not the filename', async () => {
+    const { detectTrackFormat } = await import('../read/subtitles.js');
+    expect(detectTrackFormat('mystery.txt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhi')).toBe('vtt');
+    expect(detectTrackFormat('mystery.txt', '<i><d p="1,2">x</d></i>')).toBe('danmaku');
+    expect(detectTrackFormat('x.srt', '1\n00:00:01,000 --> 00:00:02,000\nhi')).toBe('srt');
+    expect(detectTrackFormat('x.txt', 'not a subtitle file at all')).toBeNull();
+  });
+
+  it('unescapes xml entities in danmaku text', async () => {
+    const { parseDanmaku } = await import('../read/subtitles.js');
+    expect(parseDanmaku('<i><d p="1,2">a &amp; b &lt;c&gt;</d></i>')[0]!.text).toBe('a & b <c>');
+  });
+});
+
+describe('media capability — no hostname list', () => {
+  it('the well-known list is a shortcut and covers more than youtube', async () => {
+    const { wellKnownMedia } = await import('../read/capability.js');
+    // The whole point of the change: the old list said no to every one of these.
+    expect(wellKnownMedia('https://www.bilibili.com/video/BV1x')).toBe(true);
+    expect(wellKnownMedia('https://vimeo.com/123')).toBe(true);
+    expect(wellKnownMedia('https://www.youtube.com/watch?v=x')).toBe(true);
+    expect(wellKnownMedia('https://example.com/article')).toBe(false);
+  });
+
+  it('an adaptor declaration wins over any inference, in both directions', async () => {
+    const { mediaCapability } = await import('../read/capability.js');
+    const yes = await mediaCapability('https://anything.test/x', { cacheDir: '/nonexistent', adaptorDeclares: true });
+    expect(yes).toMatchObject({ isMedia: true, via: 'adaptor' });
+    // `false` is a STATEMENT — a site yt-dlp would match where the operator wants the
+    // article instead — not merely an absent opinion.
+    const no = await mediaCapability('https://www.youtube.com/watch?v=x', { cacheDir: '/nonexistent', adaptorDeclares: false });
+    expect(no).toMatchObject({ isMedia: false, via: 'adaptor' });
+  });
+});
+
+describe('adaptor description', () => {
+  it('rejects a description too short to say anything', async () => {
+    const { AdaptorRegistry } = await import('../retrieve/registry.js');
+    const errs = AdaptorRegistry.validate({
+      schemaVersion: 1, id: 'x', label: '@x', hosts: ['x.test'], description: 'Bilibili',
+    } as never);
+    expect(errs.join(' ')).toContain('at least 20 characters');
+  });
+
+  it('accepts a real one, and omitting it entirely', async () => {
+    const { AdaptorRegistry } = await import('../retrieve/registry.js');
+    expect(
+      AdaptorRegistry.validate({
+        schemaVersion: 1, id: 'x', label: '@x', hosts: ['x.test'],
+        description: 'Chinese video platform; good for Mandarin tech talks and tutorials.',
+      } as never),
+    ).toEqual([]);
+    expect(AdaptorRegistry.validate({ schemaVersion: 1, id: 'x', label: '@x', hosts: ['x.test'] } as never)).toEqual([]);
+  });
+
+  it('every built-in describes itself, since they are the worked examples', async () => {
+    const { BUILTIN_ADAPTORS } = await import('../retrieve/registry.js');
+    for (const a of BUILTIN_ADAPTORS) {
+      expect(a.description, a.label).toBeDefined();
+      expect(a.description!.length, a.label).toBeGreaterThanOrEqual(20);
+    }
+  });
+
+  it('an implicit adaptor says what it is rather than leaving a blank', async () => {
+    const { implicitAdaptor } = await import('../retrieve/registry.js');
+    expect(implicitAdaptor('example.com').description).toContain('Unregistered');
+  });
+});

@@ -12,6 +12,7 @@
  * standard, so this is a lookup rather than a guess.
  */
 import type { ReaderFormat } from './types.js';
+import { wellKnownMedia } from './capability.js';
 
 export interface Sniffed {
   format: ReaderFormat;
@@ -27,16 +28,17 @@ function startsWith(b: Uint8Array, sig: number[]): boolean {
   return sig.every((v, i) => b[i] === v);
 }
 
-/** Media URLs are recognised by host, since there are no bytes to inspect yet. */
+/**
+ * Fast, offline media check.
+ *
+ * by design: this is a SHORTCUT over `read/capability.ts`, not the authority. It used to be
+ * the whole answer — a list of four YouTube hostnames — which said no to bilibili, vimeo,
+ * niconico and the ~1750 other sites yt-dlp handles. The real decision now comes from
+ * yt-dlp's own extractor table, and this only exists so the common hosts skip a subprocess
+ * on a cold cache. If the two ever disagree, yt-dlp is right and this list is the bug.
+ */
 export function isMediaUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    const h = u.hostname.replace(/^www\./, '');
-    if (h === 'youtube.com' || h === 'm.youtube.com' || h === 'youtu.be' || h === 'music.youtube.com') return true;
-    return false;
-  } catch {
-    return false;
-  }
+  return wellKnownMedia(url);
 }
 
 export async function sniff(bytes: Uint8Array, url: string, contentType?: string | null): Promise<Sniffed> {

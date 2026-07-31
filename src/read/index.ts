@@ -11,6 +11,7 @@ import type { ReadOutcome, ReaderContext, ReaderFormat } from './types.js';
 import { ReaderUnavailable } from './types.js';
 
 export { sniff, isMediaUrl, ReaderUnavailable };
+export { mediaCapability, wellKnownMedia, WELL_KNOWN_MEDIA_HOSTS } from './capability.js';
 export type { ReadOutcome, ReaderContext, ReaderFormat };
 
 /** Formats whose reader needs the raw bytes rather than a decoded string. */

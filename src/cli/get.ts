@@ -20,7 +20,8 @@ import { downloadAssets } from '../transform/download.js';
 import { countsOf, docId, type AssetManifest } from '../transform/assets.js';
 import { rankForCrawl } from '../transform/links.js';
 import { detectStructured, renderStructured } from '../transform/structured.js';
-import { needsBinaryFetch, isMediaUrl } from '../read/index.js';
+import { needsBinaryFetch, isMediaUrl, mediaCapability } from '../read/index.js';
+import { buildRegistry } from '../retrieve/store.js';
 import { declaredCharset, suspectsLegacyMisdecode, mojibakeRatio } from '../transform/charset.js';
 import { acquire } from '../acquire/orchestrate.js';
 import { ExitPool } from '../acquire/persona.js';
@@ -304,7 +305,15 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
   // by design: the format is decided from the URL here, not from the bytes, because the
   // TEXT transport corrupts a binary body irreversibly — there is no recovering it after
   // the fact, so the choice has to be made before the request.
-  if (needsBinaryFetch(url) || isMediaUrl(url)) {
+  // Media detection: the adaptor's declaration wins, then yt-dlp's own extractor table.
+  // The well-known-host shortcut only avoids a subprocess on a cold cache — it is not the
+  // authority, because a hostname list says no to the ~1750 sites yt-dlp already knows.
+  const adaptorForUrl = (await buildRegistry()).registry.forUrl(url);
+  const media = isMediaUrl(url)
+    ? { isMedia: true, via: 'cache' as const, extractor: null }
+    : await mediaCapability(url, { cacheDir: cfg.cacheDir, adaptorDeclares: adaptorForUrl.reads?.media });
+
+  if (needsBinaryFetch(url) || media.isMedia) {
     // A PDF behind a login is as common as an article behind one, so the stored session
     // is applied here too rather than only on the HTML path.
     let readerCookies: Record<string, string> | undefined;
@@ -320,10 +329,10 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     };
     try {
       let outcome;
-      if (isMediaUrl(url)) {
+      if (media.isMedia) {
         const { readMedia } = await import('../read/media.js');
         outcome = await readMedia(readerCtx, {
-          langs: flags.langs ?? ['en'],
+          langs: flags.langs ?? adaptorForUrl.reads?.langs ?? ['en'],
           maxComments: flags.maxComments ?? 50,
           // The same stored session an article would use. YouTube rate-limits anonymous
           // requests hard enough that this is the difference between working and not.

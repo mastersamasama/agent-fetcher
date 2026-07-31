@@ -98,6 +98,30 @@ export interface Adaptor {
   /** Must start with `@` and be unique within its layer. */
   label: string;
   hosts: string[];
+  /**
+   * One line saying what this source IS and what it is good for.
+   *
+   * by design: written for an AGENT deciding whether to search here, not for a catalogue.
+   * "Chinese video platform; use for tech talks and tutorials in Mandarin" tells a model
+   * something it can act on; "Bilibili" tells it nothing it could not read off the label.
+   * `af adaptor ls` and the search output both surface it, so the decision of WHICH source
+   * to use can be made without fetching anything.
+   */
+  description?: string;
+  /**
+   * What this source can be READ as, beyond a web page.
+   *
+   * by design: a declaration rather than an inference. Media detection normally comes from
+   * yt-dlp's own extractor table (see read/capability.ts), which is right for the ~1750
+   * sites it knows. This exists for the two cases that table cannot answer: a site it does
+   * not know yet, and a site where it WOULD match but the operator wants the article
+   * instead — `media: false` is a statement, not an absence.
+   */
+  reads?: {
+    media?: boolean;
+    /** Subtitle languages to prefer for this source, most wanted first. */
+    langs?: string[];
+  };
   /** Omitted => only the implicit `site:` fallback. Tried in declaration order. */
   search?: SearchChannel[];
   transform?: {
@@ -141,6 +165,7 @@ export const BUILTIN_ADAPTORS: Adaptor[] = [
     schemaVersion: 1,
     id: 'meituan',
     label: '@meituan',
+    description: 'Meituan engineering blog: long-form Chinese posts on recommendation systems, distributed infrastructure and ML in production.',
     hosts: ['tech.meituan.com'],
     search: [{ kind: 'site_fallback' }],
     acquire: { rps: 0.5, maxConcurrency: 1 },
@@ -161,6 +186,7 @@ export const BUILTIN_ADAPTORS: Adaptor[] = [
     schemaVersion: 1,
     id: 'ossinsight',
     label: '@ossinsight',
+    description: 'GitHub repository analytics: star counts and growth, curated collections by topic, and per-repo metrics. Use to compare the popularity of open-source projects.',
     hosts: ['ossinsight.io', 'api.ossinsight.io'],
     search: [
       {
@@ -237,6 +263,11 @@ export class AdaptorRegistry {
     if (!a.id) errs.push('id is required');
     if (!a.label.startsWith('@')) errs.push(`label must start with "@" (got ${a.label})`);
     if (!a.hosts || a.hosts.length === 0) errs.push('hosts must be a non-empty array');
+    if (a.description !== undefined && a.description.trim().length < 20) {
+      // A one-word description crowds out the honest "no description" signal while telling
+      // a reader nothing, so it is rejected rather than accepted as a gesture.
+      errs.push('description must be at least 20 characters, or omitted entirely');
+    }
     for (const [i, ch] of (a.search ?? []).entries()) {
       if (ch.kind === 'native') {
         if (!ch.url.includes('{query')) errs.push(`search[${i}]: url must contain a {query} placeholder`);
@@ -272,6 +303,9 @@ export function implicitAdaptor(host: string): Adaptor {
     schemaVersion: 1,
     id: `implicit:${host}`,
     label: `@${host}`,
+    // Said plainly rather than left blank: a reader must be able to tell a source someone
+    // described from one af invented on the spot.
+    description: `Unregistered host — searched with a site:${host} query. No native search channel is configured.`,
     hosts: [host],
     search: [{ kind: 'site_fallback', operator: `site:${host}` }],
     source: 'implicit',

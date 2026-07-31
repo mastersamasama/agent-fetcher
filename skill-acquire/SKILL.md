@@ -1,6 +1,6 @@
 ---
 name: acquire
-version: 1.2.0
+version: 1.3.0
 description: >
   Read web pages and find information online with the `af` CLI instead of curl/wget.
   Use whenever you need the CONTENT of a page (article, docs, repo, JSON API, forum
@@ -16,7 +16,8 @@ description: >
   captcha, needs login, paywall, rate limited, too many requests, use a proxy,
   add this site as a source, create an adaptor, search inside site X, site: search,
   why can't you read that page, read this pdf, open this spreadsheet, summarise this deck,
-  what does this video say, get the subtitles, get the comments, proxy subscription,
+  what does this video say, get the subtitles, get the comments, bilibili, danmaku,
+  proxy subscription,
   clash, mihomo, find a clean ip, which node works.
 ---
 
@@ -35,6 +36,8 @@ description: >
 - **Local files or your own dev server.** Read the files.
 - **Scanned documents.** A PDF or deck with no text layer returns exit 23. OCR is
   deliberately not built in, so retrying with any flag gives the same answer.
+- **CSV, XML, EPUB, and legacy `.doc`/`.xls`.** Not supported; they fall through to the HTML
+  path, which does nothing useful with them. Say so rather than reporting an empty result.
 
 ## Route: decide from what you already have
 
@@ -90,7 +93,24 @@ Same command — `af get <url>` — dispatches on the bytes, not the extension:
 | docx | Markdown with the embedded images extracted and placed inline. |
 | xlsx | One GFM table per sheet, with formula **results** rather than formulas. Wide or long sheets are capped and the cap is reported. |
 | pptx | One section per slide, in order, **including speaker notes** — which routinely carry the argument the slide only gestures at. |
-| YouTube | Title, description, transcript with timestamps every ~30s, and threaded comments with like counts. |
+| Video (~1750 sites) | Title, description, transcript with timestamps every ~30s, and threaded comments with like counts. |
+
+**Video is NOT YouTube-only.** af asks yt-dlp's own extractor table whether it knows the
+URL, so bilibili, vimeo, niconico, TED and the rest work with no configuration. An adaptor
+can override with `reads.media` when yt-dlp does not know a site, or when it does and you
+want the article instead.
+
+**Check which heading you got.** A site's track is not always a transcript: bilibili's
+anonymous track is `danmaku` — audience bullet comments timed to the video — and it appears
+under *"Audience comments over time"*, never under *"Transcript"*. "What does this video
+say" and "what did people think of it" are different questions; report whichever you
+actually received.
+
+**Both YouTube and bilibili gate the real subtitles behind a login.** bilibili's player
+shows 登入可享 and returns an empty subtitle list to anonymous callers; YouTube allows about
+ten anonymous requests. Same fix for both, and the transcript section says so when it
+happens: tell the user to run `af login <site> --i-am-a-human` once, then use
+`--session <id>`.
 
 `--images path` still applies: for a PDF the figures are already extracted to disk and the
 manifest path is in `assets.manifest_path`.
@@ -235,6 +255,13 @@ it to `af`.
 First check whether you need one at all: `af search "<q>" --source <hostname>` already works
 for any host, using a `site:`-scoped search. Register an adaptor to do **better** than that.
 
+**Always write a `description`.** It is the line an agent reads to decide whether a source
+is worth searching, and `af adaptor ls` surfaces every one — so a good set of descriptions
+means the right source can be chosen without fetching anything. "Bilibili" is useless;
+"Chinese video platform; good for Mandarin tech talks and tutorials" is actionable. Under
+20 characters is rejected, because a placeholder crowds out the honest "no description"
+signal.
+
 **Probe, then pick the channel kind** (best first):
 
 1. **`json_api`** — the site has a JSON endpoint. Always prefer it: faster, stabler, and it
@@ -289,4 +316,8 @@ If `af` is not on PATH: it lives at `D:\programme\ai\agent-fetcher`, installed w
 
 `af --help` is the exhaustive flag list and is authoritative if it and this document
 disagree. `spike/verify-skill-claims.mjs` in the CLI repo re-runs every command form this
+document shows and asserts the documented behaviour — run it if you suspect drift.
+
+For the human reading over your shoulder: `README.md`, `docs/USER-GUIDE.md` (task-oriented)
+and `docs/COMMANDS.md` (every flag, exit code and output field) live in the CLI repo. `spike/verify-skill-claims.mjs` in the CLI repo re-runs every command form this
 document shows and asserts the documented behaviour — run it if you suspect drift.

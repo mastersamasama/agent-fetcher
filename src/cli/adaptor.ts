@@ -25,6 +25,11 @@ export async function runAdaptorLs(asJson: boolean, asMarkdown: boolean): Promis
   const rows = registry.all().map((a) => ({
     id: a.id,
     label: a.label,
+    // The line an agent reads to decide whether this source is worth searching. Emitted
+    // even when absent, as an explicit null: a missing key reads as "the field does not
+    // exist", where the author needs to see that THEIRS has no description.
+    description: a.description ?? null,
+    reads: a.reads ?? null,
     hosts: a.hosts,
     source: a.source ?? 'builtin',
     channels: (a.search ?? [{ kind: 'site_fallback' as const }]).map((ch, i) => ({
@@ -59,9 +64,12 @@ export async function runAdaptorLs(asJson: boolean, asMarkdown: boolean): Promis
   }
   if (asMarkdown) {
     // Consumed by SKILL.md so an agent knows which labels exist.
-    process.stdout.write('| label | hosts | channels |\n|---|---|---|\n');
+    process.stdout.write('| label | what it is for | hosts | channels |\n|---|---|---|---|\n');
     for (const r of rows) {
-      process.stdout.write(`| ${r.label} | ${r.hosts.join(', ')} | ${r.channels.map((c) => c.kind).join(' → ')} |\n`);
+      process.stdout.write(
+        `| ${r.label} | ${r.description ?? '_(no description)_'} | ${r.hosts.join(', ')} | ` +
+          `${r.channels.map((c) => c.kind).join(' \u2192 ')} |\n`,
+      );
     }
     process.stdout.write(
       '\nAny host without an adaptor still works: an implicit adaptor is generated whose only channel is `site:`.\n',
@@ -70,6 +78,7 @@ export async function runAdaptorLs(asJson: boolean, asMarkdown: boolean): Promis
   }
   for (const r of rows) {
     process.stdout.write(`${r.label.padEnd(16)} ${r.source.padEnd(9)} ${r.hosts.join(', ')}\n`);
+    if (r.description) process.stdout.write(`  ${r.description}\n`);
     for (const c of r.channels) process.stdout.write(`  - ${c.kind.padEnd(14)} ${c.name}\n`);
   }
   for (const pr of problems) process.stdout.write(`PROBLEM  ${pr.file}: ${pr.reason}\n`);

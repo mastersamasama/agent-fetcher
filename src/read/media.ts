@@ -24,6 +24,19 @@
  * by design: yt-dlp is an OPTIONAL dependency, like Camoufox. It is a Python binary, which
  * is a real cost; it is also the reference implementation, tracks YouTube's changes within
  * days, and is the only one of these that returns threaded comments at all.
+ *
+ * NOT YOUTUBE-SPECIFIC, and deliberately so. yt-dlp carries ~1750 extractors, and this
+ * reader passes the URL straight through — bilibili, vimeo, niconico and the rest work with
+ * no code here mentioning them. The two site-shaped problems both turned out to need no
+ * per-site code either:
+ *
+ *   - bilibili returns `danmaku` (audience bullet comments, XML) where YouTube returns
+ *     WebVTT. Handled by dispatching on the TRACK's own bytes — see read/subtitles.ts.
+ *   - bilibili's AI subtitles are login-gated (the player shows 登入可享). yt-dlp's own
+ *     extractor already reads player/v2, honours `need_login_subtitle` and converts the
+ *     result to SRT — so af's existing session vault is the entire fix, exactly as it is
+ *     for YouTube. Verified by reading yt-dlp's extractor source; not verifiable end to end
+ *     here without a bilibili account.
  */
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -31,6 +44,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ReadOutcome, ReaderContext } from './types.js';
 import { ReaderUnavailable } from './types.js';
+import { parseTrack } from './subtitles.js';
 
 export interface MediaOptions {
   /** Preferred subtitle languages, most wanted first. */
@@ -219,7 +233,10 @@ async function readViaYtDlp(
       '--write-subs',
       '--write-auto-subs',
       '--sub-langs',
-      langs.join(','),
+      // `danmaku` is appended because bilibili's only anonymous track is named that, and a
+      // strict `en`/`zh` filter excludes it — leaving a video that plainly has content
+      // reported as having none.
+      [...langs, 'danmaku'].join(','),
       '--sub-format',
       'vtt',
       '--write-info-json',
@@ -241,9 +258,9 @@ async function readViaYtDlp(
 
     const files = await readdir(dir).catch(() => [] as string[]);
     const infoFile = files.find((f) => f.endsWith('.info.json'));
-    const vttFile = files.find((f) => f.endsWith('.vtt'));
+    const anyTrack = files.some((f) => /\.(vtt|srt|xml|json3?)$/i.test(f));
 
-    if (!infoFile && !vttFile) {
+    if (!infoFile && !anyTrack) {
       // The measured failure mode, and it is almost never the tool: name the exit rather
       // than sending the caller to reinstall a dependency that is working.
       const botWall = /confirm you.{0,3}re not a bot|sign in to confirm/i.test(r.stderr);
@@ -264,20 +281,36 @@ async function readViaYtDlp(
     if (info.title) parts.push(`# ${info.title}`);
     const facts = [
       info.channel ?? info.uploader,
-      info.duration ? `${Math.floor(info.duration / 60)}m${info.duration % 60}s` : null,
+      info.duration ? `${Math.floor(info.duration / 60)}m${Math.round(info.duration % 60)}s` : null,
       info.view_count ? `${info.view_count.toLocaleString('en-US')} views` : null,
       info.upload_date ? `${info.upload_date.slice(0, 4)}-${info.upload_date.slice(4, 6)}-${info.upload_date.slice(6, 8)}` : null,
     ].filter(Boolean);
     if (facts.length) parts.push(`_${facts.join(' · ')}_`);
     if (info.description) parts.push(`## Description\n\n${info.description}`);
 
+    // EVERY track, not just the first. A video can carry a transcript AND audience
+    // commentary, and they answer different questions — "what does this say" versus "what
+    // did people think". Picking one silently answers the wrong one half the time.
     let transcriptChars = 0;
-    if (vttFile) {
-      const md = vttToMarkdown(await readFile(join(dir, vttFile), 'utf8'));
-      transcriptChars = md.length;
-      parts.push(`## Transcript\n\n${md}`);
+    const trackFiles = files.filter((f) => /\.(vtt|srt|xml|json3?)$/i.test(f));
+    const rendered: string[] = [];
+    for (const f of trackFiles) {
+      const track = parseTrack(f, await readFile(join(dir, f), 'utf8'));
+      if (!track) continue;
+      transcriptChars += track.markdown.length;
+      rendered.push(`## ${track.heading}\n\n${track.markdown}`);
+    }
+    if (rendered.length > 0) {
+      parts.push(...rendered);
     } else {
-      parts.push('## Transcript\n\n_No subtitle track was available for the requested languages._');
+      // Named precisely, because "no subtitles" and "subtitles exist but need an account"
+      // send the user to completely different actions.
+      const needsLogin = /only available when logged in|need_login_subtitle/i.test(r.stderr);
+      parts.push(
+        needsLogin
+          ? '## Transcript\n\n_This site gates its subtitles behind a login. Run `af login <site> --i-am-a-human` once, then retry with `--session <id>`._'
+          : '## Transcript\n\n_No subtitle track was available for the requested languages._',
+      );
     }
     parts.push(...renderComments(info, maxComments));
 

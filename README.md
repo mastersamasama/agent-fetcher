@@ -1,0 +1,110 @@
+# af — AI-first data acquisition
+
+A local CLI for getting web data into a form an agent can actually use. It is what you
+reach for instead of `curl` when the thing you need is the *content*: an article with its
+figures intact, a PDF's diagrams next to their captions, a spreadsheet as a table, a video's
+transcript, or an answer to "which pages exist for this question".
+
+Every command writes one payload to **stdout**, diagnostics to **stderr**, and returns an
+exit code you can branch on.
+
+```bash
+af get https://example.com/article          # article as markdown, figures kept
+af get https://arxiv.org/pdf/1706.03762     # PDF: text + figures rendered at their place
+af get https://www.youtube.com/watch?v=...  # transcript with timestamps + threaded comments
+af search "kdd cup 2020 debiasing"          # find pages; no API key, no external service
+af doctor                                   # what is installed, what is missing, how to fix
+```
+
+## Why it exists
+
+Plain extraction throws away things you need and does not tell you it did.
+
+- **Figures vanish.** Multi-strategy extractors pick the candidate with the most *text*. On
+  a Meituan engineering post, that strategy kept **0 of 17** article figures while a
+  different one kept all 17 at byte-identical text length. af scores figure survival, not
+  just character count.
+- **Failures are ambiguous.** "It didn't work" could be a challenge page, a login wall, a
+  client-rendered shell, a robots policy or a rate limit — and each needs a different next
+  step. af returns a distinct exit code and a `next_action` for each.
+- **Documents are not web pages.** A PDF put through an HTML pipeline yields nothing, and
+  escalating to a browser to try again spends 40+ seconds to obtain the same nothing.
+
+## Install
+
+```bash
+git clone <this repo> && cd agent-fetcher
+npm install
+npm run build
+npm link          # puts `af` on PATH
+af doctor         # verify
+```
+
+**Required:** Node 20+.
+
+**Optional, each unlocking one capability.** `af doctor` reports which are present and how
+to install the ones that are not.
+
+| Dependency | Unlocks | Install |
+|---|---|---|
+| Google Chrome | The browser stage, for client-rendered pages and `af login` | Usually already present |
+| `yt-dlp` | Video transcripts and comments (~1750 sites) | `pip install yt-dlp` |
+| `curl_cffi` | Browser TLS impersonation for yt-dlp | `pip install curl_cffi` |
+| `camoufox` | The stealth stage, a different browser engine | `npx camoufox-js fetch` |
+| `mihomo` | Proxy subscriptions and per-site node testing | [Releases](https://github.com/MetaCubeX/mihomo/releases) → `af proxy status` says where to put it |
+
+Nothing here needs an API key or a paid service. That is a constraint of the project, not
+an accident.
+
+## Documentation
+
+| | |
+|---|---|
+| **[User guide](docs/USER-GUIDE.md)** | Task-oriented: how to do the thing you came here to do |
+| **[Command reference](docs/COMMANDS.md)** | Every command, flag, exit code and output field |
+| **[Agent skill](skill-acquire/SKILL.md)** | What an AI agent reads; routing rules and the untrusted-content contract |
+| **[Adaptor recipes](skill-acquire/reference/adaptor-recipes.md)** | Registering a site as a named, searchable source |
+| **[Design](docs/DESIGN.md)** | Why it is built this way, with the measurements behind each decision |
+
+## What it does
+
+**Reads** — web pages, JSON APIs, PDF, docx, xlsx, pptx, and video (transcripts, comments).
+Format is decided from the *bytes*, not the extension, so `arxiv.org/pdf/1706.03762` is
+recognised as a PDF despite having no extension.
+
+**Searches** — a keyless engine by default, with no external service; optionally SearXNG,
+or a named source you register.
+
+**Gets past things** — a cheap HTTP stage with a real TLS fingerprint, escalating to real
+Chrome, then to a different browser engine, rotating exits along the way. It tells you which
+stage answered and why it escalated.
+
+**Remembers a login** — one human sign-in, stored encrypted (DPAPI on Windows), reused
+afterwards. Cookies *and* localStorage, because token-based sites keep the session in the
+latter.
+
+**Routes traffic** — through a local proxy kernel, or through a pool built from your own
+subscription, with per-target reachability testing.
+
+## Honest limitations
+
+- **No OCR.** A scanned PDF returns exit 23 and says so. It does not guess.
+- **No CSV, XML, EPUB, or legacy `.doc`/`.xls`.** Those formats fall through to the HTML
+  path, which will not do anything useful with them.
+- **YouTube needs a session in practice.** A clean exit works for about ten requests before
+  YouTube demands a signed-in account. `af login` is the fix; a proxy alone is not.
+- **No linter configured.** TypeScript strict mode carries the load. `npm test` and
+  `npm run typecheck` are the gates.
+- **`af login` is human-only, by design.** It opens a visible browser window and refuses
+  without an explicit confirmation flag. An agent must not be able to trigger it.
+
+## Development
+
+```bash
+npm run typecheck
+npm test              # 300+ tests
+node spike/verify-skill-claims.mjs   # runs every command the skill documents and checks it
+```
+
+The `spike/` directory holds the measurement scripts behind the design decisions. They are
+reproducible: each one probes a real site and prints what it found.

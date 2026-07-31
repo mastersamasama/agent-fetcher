@@ -1,0 +1,164 @@
+/**
+ * Is this URL a media page?
+ *
+ * WHY THIS REPLACED A HOSTNAME LIST: `isMediaUrl` used to hardcode four YouTube hostnames.
+ * That is wrong in both directions — it says no to bilibili, vimeo, niconico and the other
+ * ~1750 sites yt-dlp handles, and it commits af to maintaining a list that a dependency
+ * already maintains far better.
+ *
+ * yt-dlp exposes exactly the right oracle: every extractor has a `suitable(url)` predicate,
+ * and asking it is a LOCAL check with no network. Measured — youtube URLs match a youtube
+ * extractor, `bilibili.com/video/BV...` matches `BiliBili`, and an ordinary article page
+ * matches nothing but the generic fallback (which is excluded, since "generic" means yt-dlp
+ * would try to scrape a video out of a web page — precisely what af's HTML pipeline is for).
+ *
+ * Order of authority, most specific first:
+ *   1. an adaptor's declared capability — the operator's explicit statement wins
+ *   2. yt-dlp's extractor table — free, current, and covers everything
+ *   3. no
+ */
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+
+export interface MediaCapability {
+  isMedia: boolean;
+  /** Which authority decided, so a surprising answer can be traced. */
+  via: 'adaptor' | 'yt_dlp_extractor' | 'cache' | 'none';
+  /** The extractor yt-dlp would use, when it knows one. Useful in provenance. */
+  extractor: string | null;
+}
+
+/**
+ * Ask yt-dlp whether any non-generic extractor claims the URL.
+ *
+ * by design: `generic` is EXCLUDED. It matches everything, and letting it through would
+ * route every article to the media reader, which would then try to find a video in it.
+ */
+function askYtDlp(url: string, timeoutMs = 20000): Promise<string | null> {
+  const script = `
+import sys, json
+from yt_dlp.extractor import gen_extractor_classes
+url = sys.argv[1]
+hit = None
+for e in gen_extractor_classes():
+    try:
+        if e.IE_NAME and e.IE_NAME.startswith('generic'):
+            continue
+        if e.suitable(url):
+            hit = e.IE_NAME
+            break
+    except Exception:
+        pass
+print(json.dumps({"extractor": hit}))
+`;
+  return new Promise((resolve) => {
+    const child = spawn('python', ['-c', script, url], { windowsHide: true });
+    let out = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(null);
+    }, timeoutMs);
+    timer.unref();
+    child.stdout.on('data', (d) => (out += String(d)));
+    child.on('close', () => {
+      clearTimeout(timer);
+      try {
+        resolve((JSON.parse(out) as { extractor: string | null }).extractor);
+      } catch {
+        resolve(null);
+      }
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+
+interface CacheFile {
+  /** host -> extractor name, or null for "not media". */
+  hosts: Record<string, string | null>;
+  written_at: string;
+}
+
+/**
+ * Per-HOST cache.
+ *
+ * by design: keyed on host, not URL. Every video on a site uses the same extractor, so a
+ * URL key would miss on every request and pay the ~1s python startup each time. Keyed on
+ * host it is one subprocess per site, ever.
+ *
+ * by design: no TTL. yt-dlp's extractor table only changes when yt-dlp is upgraded, and a
+ * site being newly supported is not something to re-probe hourly. `af cache gc` clears it
+ * if it ever goes stale.
+ */
+export async function mediaCapability(
+  url: string,
+  opts: { cacheDir: string; adaptorDeclares?: boolean | undefined },
+): Promise<MediaCapability> {
+  if (opts.adaptorDeclares === true) return { isMedia: true, via: 'adaptor', extractor: null };
+  // An adaptor that explicitly says `media: false` is a statement, not an absence: a site
+  // where yt-dlp would match but the operator wants the HTML article instead.
+  if (opts.adaptorDeclares === false) return { isMedia: false, via: 'adaptor', extractor: null };
+
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return { isMedia: false, via: 'none', extractor: null };
+  }
+
+  const path = join(opts.cacheDir, 'media-capability.json');
+  let cache: CacheFile = { hosts: {}, written_at: new Date().toISOString() };
+  try {
+    cache = JSON.parse(await readFile(path, 'utf8')) as CacheFile;
+  } catch {
+    /* first run */
+  }
+  if (host in cache.hosts) {
+    const e = cache.hosts[host] ?? null;
+    return { isMedia: e !== null, via: 'cache', extractor: e };
+  }
+
+  const extractor = await askYtDlp(url);
+  cache.hosts[host] = extractor;
+  cache.written_at = new Date().toISOString();
+  try {
+    await mkdir(opts.cacheDir, { recursive: true });
+    await writeFile(path, JSON.stringify(cache, null, 2), 'utf8');
+  } catch {
+    // A cache that cannot be written is a performance problem, not a correctness one.
+  }
+  return { isMedia: extractor !== null, via: 'yt_dlp_extractor', extractor };
+}
+
+/**
+ * Hosts recognised without asking anything.
+ *
+ * by design: a SHORTCUT, never the source of truth. It exists so the common case does not
+ * pay a python startup on a cold cache, and every entry here must also be one yt-dlp
+ * matches — if the two ever disagree, yt-dlp is right and this list is the bug.
+ */
+export const WELL_KNOWN_MEDIA_HOSTS = new Set([
+  'youtube.com',
+  'youtu.be',
+  'm.youtube.com',
+  'music.youtube.com',
+  'bilibili.com',
+  'b23.tv',
+  'vimeo.com',
+  'nicovideo.jp',
+  'dailymotion.com',
+  'twitch.tv',
+  'ted.com',
+]);
+
+export function wellKnownMedia(url: string): boolean {
+  try {
+    const h = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+    return WELL_KNOWN_MEDIA_HOSTS.has(h);
+  } catch {
+    return false;
+  }
+}
