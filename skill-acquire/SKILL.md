@@ -1,12 +1,12 @@
 ---
 name: acquire
-version: 1.1.0
+version: 1.2.0
 description: >
   Read web pages and find information online with the `af` CLI instead of curl/wget.
   Use whenever you need the CONTENT of a page (article, docs, repo, JSON API, forum
   thread), whenever you need to find which pages exist for a question, whenever a fetch
-  has failed, and whenever the user names a site they want searchable. It keeps article
-  images that plain extraction drops, returns a machine-readable exit code for every
+  has failed, and whenever the user names a site they want searchable. It reads PDFs, Word, Excel and PowerPoint files and YouTube transcripts and comments as
+  well as web pages, keeps article and document images that plain extraction drops, returns a machine-readable exit code for every
   failure, follows a page's own outbound links for multi-step research, reads JSON APIs
   without a browser, reuses a human's login, routes through a local proxy kernel, and
   registers a site as a named source.
@@ -15,7 +15,9 @@ description: >
   download a page, extract the images, this site is blocked, cloudflare, turnstile,
   captcha, needs login, paywall, rate limited, too many requests, use a proxy,
   add this site as a source, create an adaptor, search inside site X, site: search,
-  why can't you read that page.
+  why can't you read that page, read this pdf, open this spreadsheet, summarise this deck,
+  what does this video say, get the subtitles, get the comments, proxy subscription,
+  clash, mihomo, find a clean ip, which node works.
 ---
 
 # acquire — get web data with `af`
@@ -31,9 +33,8 @@ description: >
 - **Browser automation** — clicking flows, filling forms, QA-ing your own app. That is the
   `browse` / `agent-browser` skills. `af` reads; it does not drive.
 - **Local files or your own dev server.** Read the files.
-- **PDFs.** `af` returns exit 23 for them. Upstream's PDF path recovers zero text on every
-  file measured — it emits page markers only — so `af` refuses rather than handing you
-  `-- 1 of 15 --` as if it were the article. Find the HTML version or use a PDF tool.
+- **Scanned documents.** A PDF or deck with no text layer returns exit 23. OCR is
+  deliberately not built in, so retrying with any flag gives the same answer.
 
 ## Route: decide from what you already have
 
@@ -49,7 +50,9 @@ Never ask the user which command to run. What is in your hand determines the rou
 | A page whose citations you need | `af get <url> --json` → read `links.items` → `af get` those |
 | A JSON/REST endpoint | `af get <url>` — returned as content in a ```json fence, no browser |
 | Doubt about freshness | `af get <url> --cache refresh` |
-| A PDF | Nothing — see *Do not use this for*. Prefer the HTML version of the same document. |
+| A PDF, docx, xlsx or pptx | `af get <url>` — same command. Figures come out at their place in the prose. |
+| A YouTube URL | `af get <url>` — transcript with timestamps plus threaded comments. Needs `--session` in practice; see below. |
+| A site that blocks you, or heavy rate limits | `af proxy test <the-url-you-want>` then `af proxy use` — see *Exits* |
 | Any non-zero exit | The exit table. **Do not re-run the same command unchanged.** |
 | Nothing works and you cannot tell why | `af doctor --json` |
 
@@ -76,6 +79,26 @@ text with no network cost.
 Useful on the same command: `--max-chars <n>`, `--links <n>` (default 40, `0` = count
 only), `--session <id>`, `--deadline <ms>`, `--max-age <s>` (demand something fresher than
 the cached TTL), `--stage http` (pin the cheap stage; refuse to open a browser).
+
+### 1b. Documents, spreadsheets, decks and video
+
+Same command — `af get <url>` — dispatches on the bytes, not the extension:
+
+| Format | What you get |
+|---|---|
+| PDF | Text with headings, and **figures rendered at their position in the prose**, so a diagram lands next to its caption. Vector figures included, which is most figures in papers. |
+| docx | Markdown with the embedded images extracted and placed inline. |
+| xlsx | One GFM table per sheet, with formula **results** rather than formulas. Wide or long sheets are capped and the cap is reported. |
+| pptx | One section per slide, in order, **including speaker notes** — which routinely carry the argument the slide only gestures at. |
+| YouTube | Title, description, transcript with timestamps every ~30s, and threaded comments with like counts. |
+
+`--images path` still applies: for a PDF the figures are already extracted to disk and the
+manifest path is in `assets.manifest_path`.
+
+**YouTube needs a session in practice.** Measured: a clean residential exit worked exactly
+once, then every node was refused after about ten requests with "Sign in to confirm you're
+not a bot". Tell the user to run `af login https://www.youtube.com --i-am-a-human` once,
+then use `af get <video> --session <id>`. A proxy helps and is not sufficient alone.
 
 ### 2. Find pages
 
@@ -147,7 +170,7 @@ compute what the user actually asked for.
 | 19 | **soft degraded — content IS on stdout** | Use it, and say it may be truncated (paywall or server-side cut). `degradation.detectors` names the signal. |
 | 20 | timeout | Retry once with a longer `--deadline`. |
 | 21 | network | Back off and retry. |
-| 23 | **unsupported format (PDF)** | `af` cannot extract PDF text. Do **not** retry with another stage — rendering does not help. Look for an HTML version (`arxiv.org/abs/<id>` instead of `/pdf/<id>`, a docs page instead of a datasheet), or hand the user the URL. |
+| 23 | **no text layer** | The format was read correctly and holds no text — a scan, or a deck of pictures. OCR is not built in, so **no flag changes this**. Report it and move on. |
 | 22 | session not established | `af login` ran and stored nothing. Report `evidence.reason`; do not send the user round again. |
 
 `retryable` is on every failure object, so you need not memorise this.
@@ -156,6 +179,24 @@ compute what the user actually asked for.
 
 `af` limits itself per host and persists that across processes, so parallel invocations do
 not collectively hammer one site. On exit 13, honour `retry_after` rather than retrying.
+
+**Subscription-backed exits.** If the user has a proxy subscription (a clash/mihomo link),
+af can manage a pool from it:
+
+```
+af proxy sub add "<subscription url>" --label <name>   # token is stored encrypted, never printed
+af proxy test "https://the-site-you-want/"             # which nodes reach THAT site
+af proxy use --target "https://the-site-you-want/"     # pick the fastest, preferring residential
+af get <url> --proxy http://127.0.0.1:7897
+af proxy status | af proxy stop
+```
+
+Reachability is **per target**. Measured on 56 real nodes: 54 reached one test endpoint, 52
+reached google.com, 50 reached tech.meituan.com — three different sets. So test against the
+site you actually want, not a generic health check.
+
+af runs its **own** mihomo on 7897/9097 and never touches a client the user already runs on
+7890. It needs the mihomo binary; `af proxy status` says where to put it.
 
 For a site that needs a different exit:
 

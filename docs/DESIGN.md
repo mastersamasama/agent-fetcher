@@ -42,6 +42,16 @@
 | `--jsonl` 批次輸出 | ✅ 實跑 | 批次模式每個 URL 輸出一個物件，pretty-print 串接後無法解析。本工具的主要消費者是程式，而批次是建議的多 URL 做法 —— 建議路徑不該是最難解析的那條 |
 | PDF：明確拒絕而非假裝成功 | ✅ 單元 + 實跑 | 上游有 PDF 路徑（`extractionMethod: pdf-parse`）但在測過的**每一份** PDF 上恢復零文字，只吐 `-- 1 of 15 --` 頁碼標記。把它接進管線會讓 agent 去摘要頁碼 —— 比失敗更糟。改回 exit 23 `UNSUPPORTED_FORMAT` 並在 http 階即終止（PDF 對瀏覽器階同樣無解，原本會白開一個 Chrome 視窗）：48s+視窗 → 12.7s。URL 判斷含 `/pdf/<id>`，因為 arxiv 這個最常見的情況根本沒有副檔名 |
 | keyless 引擎 failover | ✅ 單元 + 實跑 | 由我自己的驗證跑觸發：連續查詢讓 Brave 回 http_429，而一次查詢只用一個引擎，所以**整個一般搜尋掛掉** —— 連帶每個 `site_fallback` 通道，而那是整個 adaptor 設計倚賴的後備。現在只在**引擎層拒絕**（429/403/5xx）時換手，零結果**不換**（否則會把「查無」悄悄變成另一個引擎的無關猜測，而呼叫端分不出是哪一種），且顯式指定引擎時不換 |
+| Reader 層（格式派發） | ✅ 實跑 | 一個輸出契約涵蓋 PDF / docx / xlsx / pptx / media。**為什麼是一層而不是 get.ts 裡的分支**：JSON 與 PDF 各自是一次外掛補丁，第三、第四個會讓 `af get` 的形狀取決於它剛好收到什麼，而那些讓輸出可用的性質（nonce 邊界、截斷、provenance、exit code 契約）是在函式末端**斷言一次**的 |
+| PDF：mupdf | ✅ 實跑 | 15 頁 38958 字 3 張圖 662ms，上游 pdf-parse 在同一份是 **0**。**圖片用渲染不用抽取**：論文的圖多是向量繪圖，根本沒有點陣物件，抽取法對最重要的那些圖回傳空。按 block 順序走，所以圖落在「Figure 1: The Transformer」這行**之前**，跟 HTML 路徑同一個已量測過的性質 |
+| docx：mammoth | ✅ 實跑 | 9257 字 + **4 張嵌入圖的實際 bytes**。圖片能力是選它的唯一理由 —— 純文字 reader 會靜默丟掉每份規格書裡的每張圖 |
+| xlsx：exceljs | ✅ 實跑 | 7501 儲存格 → 67KB GFM 表格，取**公式結果**而非公式 |
+| pptx：直讀 OOXML | ✅ 實跑 | 每個 npm 套件不是無人維護就是回傳扁平文字塊，而簡報有意義的是**投影片結構**。含講者備忘稿 —— 那常常才是論證所在 |
+| YouTube：yt-dlp + caption-extractor | ✅ 實跑 | **本輪最重要的發現**：四個候選一開始全失敗，而**沒有一個是它們的錯** —— yt-dlp 說 "Sign in to confirm you're not a bot"，是 YouTube 拒絕出口 IP。換住宅節點後 yt-dlp 拿到 27KB VTT + 50 則串接留言。youtube-transcript 則**靜默回傳阿拉伯文**，無語言控制，比失敗更糟 |
+| yt-dlp 的 JS runtime | ✅ 實跑 | **不需要 deno**。它接受 deno/node/quickjs/bun，deno 只是預設。用 af 本來就需要的 node，字幕軌從 27KB 變 171KB（逐字時間軸） |
+| 代理訂閱 + 逐節點測試 | ✅ 實跑 | 56 個 `ss://` 節點。**af 自己解析而非交給 mihomo 的 proxy-provider**：provider 來的節點在控制器 API 上**不可定址**，逐節點延遲測試對全部 56 個回 "Resource not found"，而那個端點就是功能本身。改成 inline 後全部可定址，56 個 12–15 秒測完 |
+| 可達性是**逐目標**的 | ✅ 實跑 | 56 個節點中：54 個通 gstatic、52 個通 google.com、50 個通 tech.meituan.com —— 三組不同。通用健康檢查會把這三組當成一樣，所以「這節點活著嗎」是錯的問題 |
+| af 自管 mihomo | ✅ 實跑 | 用 7897/9097，不碰使用者的 7890（實測這台機器上已經跑著 Clash Verge）。這也化解了既有「絕不寫入共用控制器」規則的衝突：切自己那份的節點不是全域副作用。**守護程序必須 detached** —— `detached:false` 時控制器只在 af 存活期間應答，af 一結束就死，於是 `af proxy use` 回報成功而下一個命令發現 mixed port 沒人在聽 |
 | 契約層（17 exit code、平面隔離） | ✅ 實跑 | **11/11 exit code 實測正確**（見下） |
 | 批次取得（共用瀏覽器 context） | ✅ 實跑 | worst-of-batch exit code |
 | 跨程序 daemon | ❌ 刻意不做 | 見 `src/acquire/browser.ts` 的 `BrowserSession` 註解：IPC 後面持有活 session 是憑證洩漏面，批次取得以零 IPC 面拿到同樣收益 |
@@ -51,6 +61,11 @@
 匯入 `httpcloak` 會讓 Node 在 Windows teardown 時以 `0xC0000409` 崩潰，使**每一個** exit code
 都變成 `3221226505`。整個契約在修掉之前是無效的。修法是把 transport 隔離到子程序（`src/transport/`）。
 `closeAllSessions()` / `process.exit()` / `process.reallyExit()` 全部無效，因為崩潰發生在 JS 退出路徑之後。
+
+**exit 23 已從「拒絕 PDF」改為「沒有文字層」**。先前的判定「af 讀不了 PDF」是對**上游那條路**成立，
+不是對 PDF 成立 —— 換成 mupdf 後同一份檔案從 0 字變 38958 字。這是一個誠實但過早的結論被後續量測推翻的例子。
+
+**OCR 刻意不做**（使用者決定）：文字層是空的就明確回報並給出頁面圖片，而不是產出看起來合理但錯的 OCR 文字。
 
 **agent skill 已建立並實跑驗證**：`~/.claude/skills/acquire/`（SKILL.md + reference/adaptor-recipes.md）。
 自動觸發、自動路由 —— 路由鍵是**agent 手上有什麼**（URL / 問題 / 具名站點 / 非零 exit code），
