@@ -25,7 +25,7 @@
  * is a real cost; it is also the reference implementation, tracks YouTube's changes within
  * days, and is the only one of these that returns threaded comments at all.
  */
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -37,6 +37,20 @@ export interface MediaOptions {
   langs?: string[];
   /** 0 disables the comment fetch, which is by far the slowest part. */
   maxComments?: number;
+  /**
+   * Cookies from a stored session, in name->value form.
+   *
+   * WHY THIS IS HERE: measured over an hour of testing, a clean residential exit was
+   * enough exactly once. After roughly ten requests every node — residential included —
+   * came back with "Sign in to confirm you're not a bot", and disabling the comment API
+   * changed nothing, so it is not one endpoint being touchy. yt-dlp's own error names the
+   * fix: cookies. A signed-in session is not rate-limited the way an anonymous IP is.
+   *
+   * So the reliable path is `af login youtube.com --i-am-a-human` once, then
+   * `af get <video> --session <id>` — which reuses machinery af already has rather than
+   * inventing a YouTube-specific credential store.
+   */
+  cookies?: Record<string, string>;
 }
 
 function runYtDlp(args: string[], timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -151,12 +165,31 @@ function renderComments(info: InfoJson, limit: number): string[] {
   return out;
 }
 
+/**
+ * Netscape cookie jar, which is the only format yt-dlp reads.
+ *
+ * by design: written to a temp file that is deleted in a `finally`. These are session
+ * cookies for a logged-in account; leaving them on disk under a predictable name would
+ * make af's own cache a credential store that nothing cleans up.
+ */
+function cookieJar(cookies: Record<string, string>, host: string): string {
+  const lines = ['# Netscape HTTP Cookie File', '# Written by af; deleted immediately after use.'];
+  // A leading dot makes the cookie apply to subdomains, which YouTube needs
+  // (www.youtube.com, m.youtube.com and youtubei endpoints all read the same session).
+  const domain = host.startsWith('.') ? host : `.${host.replace(/^www\./, '')}`;
+  const expiry = Math.floor(Date.now() / 1000) + 86400 * 30;
+  for (const [name, value] of Object.entries(cookies)) {
+    lines.push([domain, 'TRUE', '/', 'TRUE', String(expiry), name, value].join('\t'));
+  }
+  return lines.join('\n') + '\n';
+}
+
 export async function readMedia(ctx: ReaderContext, opts: MediaOptions = {}): Promise<ReadOutcome> {
   const langs = opts.langs ?? ['en'];
   const maxComments = opts.maxComments ?? 50;
   const version = await ytDlpAvailable();
 
-  if (version) return readViaYtDlp(ctx, langs, maxComments, version);
+  if (version) return readViaYtDlp(ctx, langs, maxComments, version, opts.cookies);
   return readViaCaptionExtractor(ctx, langs);
 }
 
@@ -165,9 +198,22 @@ async function readViaYtDlp(
   langs: string[],
   maxComments: number,
   version: string,
+  cookies?: Record<string, string>,
 ): Promise<ReadOutcome> {
   const dir = await mkdtemp(join(tmpdir(), 'af-media-'));
+  let cookieFile: string | null = null;
   try {
+    if (cookies && Object.keys(cookies).length > 0) {
+      cookieFile = join(dir, 'cookies.txt');
+      const host = (() => {
+        try {
+          return new URL(ctx.sourceUrl).hostname;
+        } catch {
+          return 'youtube.com';
+        }
+      })();
+      await writeFile(cookieFile, cookieJar(cookies, host), 'utf8');
+    }
     const args = [
       '--skip-download',
       '--write-subs',
@@ -187,6 +233,7 @@ async function readViaYtDlp(
       ...(maxComments > 0
         ? ['--write-comments', '--extractor-args', `youtube:comment_sort=top;max_comments=${maxComments},all,${maxComments}`]
         : []),
+      ...(cookieFile ? ['--cookies', cookieFile] : []),
       ...(ctx.proxy ? ['--proxy', ctx.proxy] : []),
       ctx.sourceUrl,
     ];
@@ -201,9 +248,13 @@ async function readViaYtDlp(
       // than sending the caller to reinstall a dependency that is working.
       const botWall = /confirm you.{0,3}re not a bot|sign in to confirm/i.test(r.stderr);
       throw new ReaderUnavailable(
-        botWall ? 'YouTube refused this exit IP' : 'yt-dlp returned nothing',
+        botWall ? 'YouTube demanded a signed-in session' : 'yt-dlp returned nothing',
         botWall
-          ? 'YouTube blocks datacentre and heavily-shared IPs. Route through a residential exit (af proxy) and retry; the tool itself is fine.'
+          ? cookieFile
+            ? 'A session was supplied and YouTube still refused. The stored cookies are probably stale — sign in again with `af login https://www.youtube.com --i-am-a-human`.'
+            : // Measured: a clean residential exit worked once, then every node was refused
+              // after about ten requests. The exit helps; the session is what actually holds.
+              'YouTube rate-limits anonymous requests by IP, and a fresh exit only buys a handful. Run `af login https://www.youtube.com --i-am-a-human` once, then pass --session <id>. Routing through a residential exit (af proxy use) helps but is not sufficient on its own.'
           : r.stderr.split('\n').filter((l) => /ERROR/i.test(l)).slice(0, 2).join(' ') || 'no output and no error line',
       );
     }

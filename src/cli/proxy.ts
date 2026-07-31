@@ -1,0 +1,376 @@
+/**
+ * `af proxy` — subscriptions, node testing, and exit selection.
+ *
+ * by design: the reachability test takes a TARGET URL, and defaults to one only when the
+ * caller gives none. Measured on 56 real nodes: 54 reached gstatic's 204 endpoint, 52
+ * reached google.com and 50 reached tech.meituan.com — three different sets. A node that
+ * passes a generic health check can still be unable to reach the site you actually want,
+ * so "is it up" is the wrong question and this asks the right one.
+ */
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { EXIT, afError } from '../contract/errors.js';
+import { loadConfig } from '../config.js';
+import { transportFetch } from '../transport/client.js';
+import {
+  SubscriptionStore,
+  parseSubscription,
+  redactUrl,
+  tokenFingerprint,
+  isResidential,
+  type ProxyNode,
+} from '../proxy/subscription.js';
+import {
+  mihomoPaths,
+  binaryPresent,
+  ensureSecret,
+  buildConfig,
+  start,
+  controllerUp,
+  nodeNames,
+  testAll,
+  select,
+  selected,
+  stop,
+  AF_MIXED_PORT,
+  AF_CONTROLLER_PORT,
+  type Controller,
+} from '../proxy/mihomo.js';
+
+const DEFAULT_TARGET = 'https://www.gstatic.com/generate_204';
+
+function emit(o: unknown, asJson: boolean, human: () => string): number {
+  process.stdout.write(asJson ? JSON.stringify(o, null, 2) + '\n' : human());
+  return EXIT.OK;
+}
+
+function storeFor(cacheDir: string): SubscriptionStore {
+  // Under the CONFIG-adjacent sessions directory rather than the cache: a subscription
+  // token is credential material and `af cache gc` must never be able to sweep it.
+  return new SubscriptionStore(join(cacheDir, 'sessions', 'subscriptions'));
+}
+
+export async function runProxySubAdd(url: string, label: string | null, asJson: boolean): Promise<number> {
+  const cfg = await loadConfig();
+  if (!/^https?:\/\//i.test(url)) {
+    process.stdout.write(
+      JSON.stringify(
+        afError('USAGE_ERROR', 'A subscription must be an http(s) URL.', { given: redactUrl(url) }, {
+          human: 'Paste the subscription link from your provider.',
+          agent: 'Nothing was stored.',
+        }),
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.USAGE_ERROR;
+  }
+
+  const store = storeFor(cfg.cacheDir);
+  const sub = await store.add(url, label ?? new URL(url).hostname);
+
+  // Fetched immediately, because a subscription that cannot be parsed should fail now
+  // rather than the first time someone needs an exit.
+  const r = await transportFetch({ url, timeout: 25000, includeRawHtml: true });
+  const nodes = parseSubscription(r.rawHtml ?? '');
+  sub.last_fetched_at = new Date().toISOString();
+  sub.last_node_count = nodes.length;
+  sub.last_error = nodes.length === 0 ? (r.error ?? 'no nodes parsed from the response') : null;
+  await store.update(sub);
+
+  if (nodes.length === 0) {
+    process.stdout.write(
+      JSON.stringify(
+        afError('CONFIG_ERROR', 'The subscription was stored but yielded no usable nodes.', {
+          id: sub.id,
+          url: redactUrl(url),
+          status: r.statusCode,
+          detail: sub.last_error,
+        }, {
+          human: 'Check the link in a browser: it should return a list of proxy URIs, usually base64-encoded.',
+          agent:
+            'Only Shadowsocks (ss://) URIs are parsed today. A subscription of vmess/trojan/vless links will store but produce nothing.',
+        }),
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.CONFIG_ERROR;
+  }
+
+  const residential = nodes.filter(isResidential).length;
+  return emit(
+    {
+      ok: true,
+      contract_version: 1,
+      id: sub.id,
+      label: sub.label,
+      // NEVER the token. This output has to be safe to paste into a bug report.
+      url: redactUrl(url),
+      token_fingerprint: tokenFingerprint(url),
+      nodes: nodes.length,
+      residential_nodes: residential,
+      next: 'af proxy test <url>   — check which nodes can reach the site you care about',
+    },
+    asJson,
+    () =>
+      `added ${sub.label} (${sub.id})\nnodes      ${nodes.length}${residential ? ` (${residential} residential)` : ''}\n` +
+      `url        ${redactUrl(url)}\nnext       af proxy test <url>\n`,
+  );
+}
+
+export async function runProxySubLs(asJson: boolean): Promise<number> {
+  const cfg = await loadConfig();
+  const subs = await storeFor(cfg.cacheDir).list();
+  const rows = subs.map((s) => ({
+    id: s.id,
+    label: s.label,
+    url: redactUrl(s.url),
+    token_fingerprint: tokenFingerprint(s.url),
+    nodes: s.last_node_count,
+    last_fetched_at: s.last_fetched_at,
+    last_error: s.last_error,
+  }));
+  return emit({ ok: true, contract_version: 1, subscriptions: rows }, asJson, () =>
+    rows.length === 0
+      ? 'no subscriptions stored\n'
+      : rows.map((r) => `${r.label.padEnd(20)} ${r.id}  nodes=${r.nodes ?? '?'}  ${r.url}\n`).join(''),
+  );
+}
+
+export async function runProxySubRm(idOrLabel: string, asJson: boolean): Promise<number> {
+  const cfg = await loadConfig();
+  const gone = await storeFor(cfg.cacheDir).remove(idOrLabel);
+  process.stdout.write(
+    asJson
+      ? JSON.stringify({ ok: gone, contract_version: 1, removed: gone ? idOrLabel : null }, null, 2) + '\n'
+      : `${gone ? 'removed' : 'not found'} ${idOrLabel}\n`,
+  );
+  return gone ? EXIT.OK : EXIT.NOT_FOUND;
+}
+
+/** Merge every stored subscription into one node list, so `af proxy test` sees them all. */
+async function allNodes(cacheDir: string): Promise<{ nodes: ProxyNode[]; problems: string[] }> {
+  const store = storeFor(cacheDir);
+  const subs = await store.list();
+  const nodes: ProxyNode[] = [];
+  const problems: string[] = [];
+  const used = new Set<string>();
+  for (const s of subs) {
+    const r = await transportFetch({ url: s.url, timeout: 25000, includeRawHtml: true });
+    const parsed = parseSubscription(r.rawHtml ?? '');
+    if (parsed.length === 0) {
+      problems.push(`${s.label}: ${r.error ?? 'no nodes'}`);
+      continue;
+    }
+    for (const n of parsed) {
+      // Two providers commonly both offer "🇭🇰 Hong Kong"; mihomo rejects duplicate names,
+      // and prefixing with the subscription label keeps which provider it came from.
+      let name = subs.length > 1 ? `[${s.label}] ${n.name}` : n.name;
+      if (used.has(name)) {
+        let i = 2;
+        while (used.has(`${name} #${i}`)) i += 1;
+        name = `${name} #${i}`;
+      }
+      used.add(name);
+      nodes.push({ ...n, name });
+    }
+    s.last_fetched_at = new Date().toISOString();
+    s.last_node_count = parsed.length;
+    s.last_error = null;
+    await store.update(s);
+  }
+  return { nodes, problems };
+}
+
+async function ensureRunning(cacheDir: string): Promise<{ controller: Controller; nodes: ProxyNode[] } | number> {
+  const paths = mihomoPaths(cacheDir);
+  if (!(await binaryPresent(cacheDir))) {
+    process.stdout.write(
+      JSON.stringify(
+        afError('TIER_UNAVAILABLE', 'mihomo is not installed.', { expected_at: paths.binary }, {
+          human: `Download the mihomo binary for your platform from https://github.com/MetaCubeX/mihomo/releases and put it at ${paths.binary} (or set AF_MIHOMO_PATH).`,
+          agent:
+            'af manages its OWN mihomo instance on a separate port, so this does not conflict with any client the user already runs. Report the path and stop; this needs a human to download a binary.',
+        }),
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.TIER_UNAVAILABLE;
+  }
+
+  const { nodes, problems } = await allNodes(cacheDir);
+  if (nodes.length === 0) {
+    process.stdout.write(
+      JSON.stringify(
+        afError('CONFIG_ERROR', 'No proxy nodes are available.', { problems }, {
+          human: 'Add a subscription: af proxy sub add <url>',
+          agent: 'No subscription is stored, or every stored one failed to yield nodes. evidence.problems says which.',
+        }),
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.CONFIG_ERROR;
+  }
+
+  const secret = await ensureSecret(paths);
+  await mkdir(paths.dir, { recursive: true });
+  const cfgText = buildConfig({ nodes, secret });
+  // Rewritten only when it changed: mihomo is not restarted for an identical config, so a
+  // repeated `af proxy test` reuses the running instance instead of paying startup again.
+  let existing: string | null = null;
+  try {
+    existing = await readFile(paths.configPath, 'utf8');
+  } catch {
+    /* first run */
+  }
+  const changed = existing !== cfgText;
+  if (changed) await writeFile(paths.configPath, cfgText, 'utf8');
+
+  if (changed && (await controllerUp())) {
+    process.stderr.write('af: node list changed; restart af proxy (kill mihomo) to pick it up\n');
+  }
+  await start(paths);
+  return { controller: { base: `http://127.0.0.1:${AF_CONTROLLER_PORT}`, secret }, nodes };
+}
+
+export async function runProxyTest(target: string | null, asJson: boolean, limit: number): Promise<number> {
+  const cfg = await loadConfig();
+  const ready = await ensureRunning(cfg.cacheDir);
+  if (typeof ready === 'number') return ready;
+
+  const url = target ?? DEFAULT_TARGET;
+  const names = await nodeNames(ready.controller);
+  const started = Date.now();
+  const results = await testAll(ready.controller, names, url);
+  const reachable = results.filter((r) => r.delayMs !== null);
+
+  return emit(
+    {
+      ok: true,
+      contract_version: 1,
+      target: url,
+      tested: results.length,
+      reachable: reachable.length,
+      took_ms: Date.now() - started,
+      current: await selected(ready.controller),
+      // Ranked, so a caller reads the top row and stops.
+      nodes: results.slice(0, limit).map((r) => ({ node: r.node, delay_ms: r.delayMs, residential: r.residential })),
+      note:
+        'Reachability is per TARGET, not per node: a node that answers a generic health check may still be unable to reach this site.',
+    },
+    asJson,
+    () =>
+      `target     ${url}\nreachable  ${reachable.length}/${results.length}  (${Date.now() - started}ms)\n\n` +
+      results
+        .slice(0, limit)
+        .map(
+          (r) =>
+            `  ${(r.delayMs === null ? 'unreachable' : `${r.delayMs}ms`).padStart(11)}  ${r.residential ? '[res] ' : '      '}${r.node}\n`,
+        )
+        .join(''),
+  );
+}
+
+/**
+ * `af proxy use` — pick an exit.
+ *
+ * by design: with no argument it picks the fastest node that can reach the TARGET, and
+ * prefers a residential one on a tie within 20%. Residential addresses are what services
+ * like YouTube and Cloudflare treat as human; measured, YouTube refused this machine's
+ * direct IP with "Sign in to confirm you're not a bot" and served the same request without
+ * complaint through a residential exit.
+ */
+export async function runProxyUse(nodeOrNull: string | null, target: string | null, asJson: boolean): Promise<number> {
+  const cfg = await loadConfig();
+  const ready = await ensureRunning(cfg.cacheDir);
+  if (typeof ready === 'number') return ready;
+
+  let chosen = nodeOrNull;
+  let ranked: Awaited<ReturnType<typeof testAll>> = [];
+  if (!chosen) {
+    const names = await nodeNames(ready.controller);
+    ranked = await testAll(ready.controller, names, target ?? DEFAULT_TARGET);
+    const reachable = ranked.filter((r) => r.delayMs !== null);
+    if (reachable.length === 0) {
+      process.stdout.write(
+        JSON.stringify(
+          afError('DEPENDENCY_DOWN', 'No node could reach the target.', { target: target ?? DEFAULT_TARGET, tested: ranked.length }, {
+            human: 'Check that your subscription is still valid.',
+            agent: 'Every node failed against this target. That is a subscription or network problem, not a per-node one.',
+          }),
+          null,
+          2,
+        ) + '\n',
+      );
+      return EXIT.DEPENDENCY_DOWN;
+    }
+    const best = reachable[0]!;
+    const nearby = reachable.filter((r) => r.delayMs! <= best.delayMs! * 1.2);
+    chosen = (nearby.find((r) => r.residential) ?? best).node;
+  }
+
+  await select(ready.controller, chosen);
+  const now = await selected(ready.controller);
+  return emit(
+    {
+      ok: true,
+      contract_version: 1,
+      selected: now,
+      proxy_url: `http://127.0.0.1:${AF_MIXED_PORT}`,
+      chosen_by: nodeOrNull ? 'explicit' : 'fastest_reachable_preferring_residential',
+      target: nodeOrNull ? null : (target ?? DEFAULT_TARGET),
+      usage: `af get <url> --proxy http://127.0.0.1:${AF_MIXED_PORT}`,
+    },
+    asJson,
+    () => `selected   ${now}\nproxy      http://127.0.0.1:${AF_MIXED_PORT}\nusage      af get <url> --proxy http://127.0.0.1:${AF_MIXED_PORT}\n`,
+  );
+}
+
+export async function runProxyStop(asJson: boolean): Promise<number> {
+  const r = await stop();
+  process.stdout.write(
+    asJson
+      ? JSON.stringify({ ok: true, contract_version: 1, ...r }, null, 2) + '\n'
+      : r.stopped
+        ? `stopped af's mihomo (pid ${r.pid})\n`
+        : "af's mihomo was not running\n",
+  );
+  return EXIT.OK;
+}
+
+export async function runProxyStatus(asJson: boolean): Promise<number> {
+  const cfg = await loadConfig();
+  const paths = mihomoPaths(cfg.cacheDir);
+  const present = await binaryPresent(cfg.cacheDir);
+  const up = await controllerUp();
+  const subs = await storeFor(cfg.cacheDir).list();
+  let current: string | null = null;
+  if (up) {
+    try {
+      current = await selected({ base: `http://127.0.0.1:${AF_CONTROLLER_PORT}`, secret: await ensureSecret(paths) });
+    } catch {
+      /* running but not ours, or not ready */
+    }
+  }
+  return emit(
+    {
+      ok: true,
+      contract_version: 1,
+      binary: { present, path: paths.binary },
+      running: up,
+      controller: `127.0.0.1:${AF_CONTROLLER_PORT}`,
+      mixed_port: AF_MIXED_PORT,
+      selected: current,
+      subscriptions: subs.length,
+      // Stated explicitly: this is af's own instance and does not touch the user's client.
+      note: `af runs its OWN mihomo on ${AF_MIXED_PORT}/${AF_CONTROLLER_PORT}; any client you run on 7890 is untouched.`,
+    },
+    asJson,
+    () =>
+      `binary     ${present ? paths.binary : 'NOT INSTALLED'}\nrunning    ${up}\nselected   ${current ?? '(none)'}\n` +
+      `mixed      http://127.0.0.1:${AF_MIXED_PORT}\nsubs       ${subs.length}\n`,
+  );
+}

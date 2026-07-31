@@ -13,6 +13,15 @@ import { runAdaptorLs, runAdaptorTest, runAdaptorAdd, runAdaptorRm } from './cli
 import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
 import { runDoctor } from './cli/doctor.js';
 import { runCache, runCacheSetPath } from './cli/cache.js';
+import {
+  runProxySubAdd,
+  runProxySubLs,
+  runProxySubRm,
+  runProxyTest,
+  runProxyUse,
+  runProxyStatus,
+  runProxyStop,
+} from './cli/proxy.js';
 import { EXIT } from './contract/errors.js';
 
 const USAGE = `af — AI-first data acquisition
@@ -27,6 +36,10 @@ Usage:
   af adaptor rm <@label> [--json]
   af adaptor test <@label> [query] [--json]
   af cache path | set-path <dir> [--move] | gc
+  af proxy sub add <url> [--label <name>] | sub ls | sub rm <id|label>
+  af proxy test [<target-url>] [--limit <n>]   which nodes can reach THAT site
+  af proxy use [<node>] [--target <url>]       pick an exit (fastest reachable by default)
+  af proxy status | stop
   af doctor [--json]
   af --help | --version
 
@@ -179,6 +192,40 @@ async function main(argv: string[]): Promise<number> {
       return runCacheSetPath(dir, rest.includes('--move'), rest.includes('--json'));
     }
     return fail('cache takes: path | set-path <dir> [--move] | gc');
+  }
+
+  if (cmd === 'proxy') {
+    const sub = rest[0];
+    const asJson = rest.includes('--json');
+    const positional = rest.slice(1).filter((a, i) => !a.startsWith('--') && rest[i] !== '--label' && rest[i] !== '--target' && rest[i] !== '--limit');
+    const valueOf = (flag: string): string | null => {
+      const i = rest.indexOf(flag);
+      return i >= 0 ? (rest[i + 1] ?? null) : null;
+    };
+
+    if (sub === 'sub') {
+      const op = rest[1];
+      if (op === 'add') {
+        const url = rest[2];
+        if (!url || url.startsWith('--')) return fail('proxy sub add requires a <url>');
+        return runProxySubAdd(url, valueOf('--label'), asJson);
+      }
+      if (op === 'ls') return runProxySubLs(asJson);
+      if (op === 'rm') {
+        const id = rest[2];
+        if (!id) return fail('proxy sub rm requires an <id|label>');
+        return runProxySubRm(id, asJson);
+      }
+      return fail('proxy sub takes: add <url> | ls | rm <id|label>');
+    }
+    if (sub === 'test') {
+      const n = Number.parseInt(valueOf('--limit') ?? '15', 10);
+      return runProxyTest(positional[0] ?? null, asJson, Number.isInteger(n) && n > 0 ? n : 15);
+    }
+    if (sub === 'use') return runProxyUse(positional[0] ?? null, valueOf('--target'), asJson);
+    if (sub === 'status') return runProxyStatus(asJson);
+    if (sub === 'stop') return runProxyStop(asJson);
+    return fail('proxy takes: sub | test | use | status | stop');
   }
 
   if (cmd === 'doctor') {

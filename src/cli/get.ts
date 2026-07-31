@@ -322,7 +322,13 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       let outcome;
       if (isMediaUrl(url)) {
         const { readMedia } = await import('../read/media.js');
-        outcome = await readMedia(readerCtx, { langs: flags.langs ?? ['en'], maxComments: flags.maxComments ?? 50 });
+        outcome = await readMedia(readerCtx, {
+          langs: flags.langs ?? ['en'],
+          maxComments: flags.maxComments ?? 50,
+          // The same stored session an article would use. YouTube rate-limits anonymous
+          // requests hard enough that this is the difference between working and not.
+          ...(readerCookies ? { cookies: readerCookies } : {}),
+        });
       } else {
         const bin = await transportFetchBinary({
           url,
