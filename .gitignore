@@ -5,3 +5,7 @@ dist/
 spike/node_modules/
 spike/package-lock.json
 spike/package.json
+
+# Eval outputs and loop bookkeeping: session artefacts, not source.
+skill-acquire-workspace/
+.kiro/kb/audit-trail/
