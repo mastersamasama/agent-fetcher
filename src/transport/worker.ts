@@ -29,6 +29,19 @@ export interface WorkerRequest {
   proxy?: string;
   cookies?: Record<string, string>;
   /**
+   * Extra request headers.
+   *
+   * WHY: a proxy subscription endpoint decides what to serve from the User-Agent. Measured,
+   * one provider answers af's browser fingerprint with 63 bytes of Chinese telling the
+   * human to log into a web panel, and answers a clash client with the 462 KB config. That
+   * is not a bot defence to work around — af IS a clash client when it fetches a
+   * subscription, and saying so is the accurate thing to send, not a disguise.
+   *
+   * Scoped deliberately: only the caller that knows what it is acting as sets this. Nothing
+   * on the page-reading path does.
+   */
+  headers?: Record<string, string>;
+  /**
    * Return the response BODY AS BYTES (base64) instead of running the HTML pipeline.
    *
    * by design: a separate mode rather than always returning bytes. Upstream's extraction
@@ -69,6 +82,23 @@ export interface WorkerResponse {
  * api.ossinsight.io, which is exactly the kind of endpoint an adaptor's `native` channel
  * is supposed to call. Without this, af could not read a JSON API at all.
  */
+/**
+ * Build httpcloak's per-request options.
+ *
+ * by design: httpcloak's second argument to `get()` IS the header map — there is no
+ * `headers` wrapper and no `cookies` key. Passing `{cookies: {...}}` sent a header
+ * literally named `cookies` whose value was `[object Object]`, so every httpcloak path
+ * silently made anonymous requests while looking like it carried a session. Cookies belong
+ * in a `Cookie` header, joined the way a browser sends them.
+ */
+function httpcloakOptions(req: WorkerRequest): Record<string, string> {
+  const out: Record<string, string> = { ...(req.headers ?? {}) };
+  const jar = req.cookies ?? {};
+  const pairs = Object.entries(jar).map(([k, v]) => `${k}=${v}`);
+  if (pairs.length > 0) out['Cookie'] = pairs.join('; ');
+  return out;
+}
+
 const SALVAGEABLE = new Set([
   'http_status_error',
   'wrong_content_type',
@@ -117,9 +147,7 @@ async function salvageBody(req: WorkerRequest): Promise<string> {
     timeout: Math.max(1, Math.ceil(req.timeout / 1000)),
   });
   try {
-    const res = await session.get(req.url, {
-      ...(req.cookies && Object.keys(req.cookies).length ? { cookies: req.cookies } : {}),
-    });
+    const res = await session.get(req.url, httpcloakOptions(req));
     return res.text ?? '';
   } finally {
     try {
@@ -165,9 +193,7 @@ async function main(): Promise<void> {
         timeout: Math.max(1, Math.ceil(req.timeout / 1000)),
       });
       try {
-        const res = await session.get(req.url, {
-          ...(req.cookies && Object.keys(req.cookies).length ? { cookies: req.cookies } : {}),
-        });
+        const res = await session.get(req.url, httpcloakOptions(req));
         const ct = res.headers['content-type'] ?? res.headers['Content-Type'] ?? null;
         process.stdout.write(
           JSON.stringify({
@@ -175,6 +201,71 @@ async function main(): Promise<void> {
             bodyBase64: Buffer.from(res.body).toString('base64'),
             contentType: Array.isArray(ct) ? ct[0] : ct,
             status: res.statusCode,
+          } satisfies WorkerResponse),
+        );
+      } finally {
+        try {
+          session.close();
+        } catch {
+          /* best effort, as everywhere else here */
+        }
+      }
+      return;
+    }
+
+    // by design: a PROXIED request bypasses `httpFetch` and goes straight to httpcloak.
+    //
+    // WHY: upstream's `httpFetch` applies SSRF protection to the PROXY address as well as
+    // the target, and rejects private IPs. af's own proxy kernel listens on
+    // 127.0.0.1:7897, so every proxied request failed with `network_error` and the real
+    // reason — `SSRF protection: hostname 127.0.0.1 is a private IP` — was only visible in
+    // upstream's logger, never in af's output. The whole proxy subsystem was therefore
+    // structurally unusable from the main transport path: `af proxy use` selected an exit
+    // that no request could reach, and the symptom looked like a dead proxy.
+    //
+    // Guarding the TARGET against private addresses is right and is not affected. Guarding
+    // the PROXY is not: a loopback proxy is the normal case, not an attack.
+    //
+    // The cost is upstream's extraction, which this path does not get. That costs nothing
+    // real: orchestrate.ts runs af's own `extract()` on the raw HTML and treats upstream's
+    // result as an optional hint it already tolerates being absent.
+    // Headers join `proxy` as a reason to take this branch: upstream's httpFetch exposes
+    // no way to set them, and httpcloak does.
+    if (req.proxy || (req.headers && Object.keys(req.headers).length > 0)) {
+      const { resolvePreset } = await import('@teng-lin/agent-fetch');
+      const httpcloak = (await import('httpcloak')).default as {
+        Session: new (o: Record<string, unknown>) => {
+          get: (u: string, o?: Record<string, unknown>) => Promise<{
+            statusCode: number;
+            headers: Record<string, string>;
+            text: string;
+          }>;
+          close: () => void;
+        };
+      };
+      const session = new httpcloak.Session({
+        preset: req.preset ?? resolvePreset(req.url),
+        ...(req.proxy ? { proxy: req.proxy } : {}),
+        timeout: Math.max(1, Math.ceil(req.timeout / 1000)),
+      });
+      const startedAt = Date.now();
+      try {
+        const res = await session.get(req.url, httpcloakOptions(req));
+        const html = String(res.text ?? '');
+        process.stdout.write(
+          JSON.stringify({
+            ok: true,
+            result: {
+              success: res.statusCode >= 200 && res.statusCode < 400,
+              url: req.url,
+              statusCode: res.statusCode,
+              latencyMs: Date.now() - startedAt,
+              ...(req.includeRawHtml ? { rawHtml: html } : {}),
+              // No `extractionMethod`: nothing extracted here, and inventing a value
+              // outside upstream's union would break every consumer that switches on it.
+              // orchestrate.ts already treats an absent upstream extraction as `null`.
+              ...(res.statusCode >= 400 ? { error: `http_status_error` } : {}),
+            },
           } satisfies WorkerResponse),
         );
       } finally {
