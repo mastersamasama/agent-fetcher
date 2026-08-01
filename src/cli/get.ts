@@ -31,6 +31,20 @@ import { LadderMemory, type StageClass } from '../acquire/ladder.js';
 import { RobotsService, type RobotsVerdict } from '../acquire/robots.js';
 import { HostLimiter, DEFAULT_POLICY } from '../acquire/limiter.js';
 import { DocumentCache, ANONYMOUS } from '../store/cache.js';
+import type { ExtractOutcome } from '../transform/extract.js';
+
+/**
+ * What a cache entry holds.
+ *
+ * `outcome` is optional so entries written before extraction was cached still serve —
+ * they re-extract, which is exactly the old behaviour, rather than forcing a refetch.
+ */
+interface CachedPage {
+  html: string;
+  finalUrl: string;
+  status: number | null;
+  outcome?: ExtractOutcome | null;
+}
 import { SessionVault } from '../store/sessions.js';
 import { EXIT, afError, type ExitName } from '../contract/errors.js';
 import {
@@ -67,6 +81,24 @@ export interface GetFlags {
   stage: 'auto' | 'http' | 'browser' | 'stealth';
   /** Gate for the stealth stage. Never inferred — attempting a challenge is a human call. */
   allowChallenge: boolean;
+  /**
+   * Emit the SERVED BODY verbatim instead of extracted content.
+   *
+   * WHY THIS EXISTS, when `--raw` was deliberately withheld for years for lack of defined
+   * semantics: adaptor authoring needs it, and two independent first-time authors hit the
+   * same wall. Writing a `native` channel means matching CSS selectors against markup that
+   * no af output shows; and the highest-signal way to find a site's search backend is to
+   * look at what its own search page calls — measured on dev.to, whose `/search` page
+   * embeds a public Algolia key that reaches a full-text index of 3,875 hits for a query
+   * where the documented REST endpoint is far weaker. Neither is reachable through
+   * extracted prose, so both authors had to guess.
+   *
+   * The semantics that were missing are now exactly pinned: raw is the body as served,
+   * after the same robots check, proxy, rate limiter and transport ladder as any other
+   * read. It changes what is PRINTED, never what is FETCHED — so it cannot become a way to
+   * slip past a policy the normal path would have honoured.
+   */
+  raw: boolean;
 }
 
 /** Conservative canonicalisation for identity: never merges distinct resources. */
@@ -110,6 +142,16 @@ export function isUnreadablePdf(url: string, extractionMethod: string | null, ex
   const withoutPageMarkers = extractedText.replace(/--\s*\d+\s*of\s*\d+\s*--/g, '').replace(/\s+/g, '').trim();
   return withoutPageMarkers.length < 200;
 }
+
+/**
+ * Default budget for a media read.
+ *
+ * by design: three minutes, against 20 seconds for HTTP. yt-dlp spawns a Python process,
+ * negotiates with the site, downloads every requested subtitle track and then pages through
+ * comments; on a real bilibili video that is well over a minute before anything is written.
+ * Sharing the HTTP deadline made every media read fail with an error that named the tool.
+ */
+export const MEDIA_DEADLINE_MS = 180_000;
 
 export function truncateAtBlock(md: string, limit: number): { text: string; dropped: number } {
   if (md.length <= limit) return { text: md, dropped: 0 };
@@ -313,6 +355,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     ? { isMedia: true, via: 'cache' as const, extractor: null }
     : await mediaCapability(url, { cacheDir: cfg.cacheDir, adaptorDeclares: adaptorForUrl.reads?.media });
 
+  const isMediaUrlFinal = media.isMedia;
   if (needsBinaryFetch(url) || media.isMedia) {
     // A PDF behind a login is as common as an article behind one, so the stored session
     // is applied here too rather than only on the HTML path.
@@ -324,8 +367,18 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     const readerCtx = {
       sourceUrl: url,
       assetsDir: join(cfg.assetsDir, id),
-      deadlineMs: deadline,
+      // by design: a media read gets its OWN budget, not the transport deadline. Measured:
+      // the 20s HTTP default killed yt-dlp mid-run on every bilibili video — it has to start
+      // Python, resolve formats, then fetch subtitle tracks and comments, which is a
+      // different cost class from one HTTP request. The failure surfaced as "yt-dlp
+      // returned nothing", which reads as a broken dependency rather than a stopwatch.
+      //
+      // An explicit --deadline still wins, in both directions.
+      deadlineMs: isMediaUrlFinal ? (flags.deadlineMs ?? MEDIA_DEADLINE_MS) : deadline,
       proxy: resolvedProxyForReader?.url ?? undefined,
+      // Where a reader may keep a tool af downloads for itself. Media is the only one that
+      // needs it today; it is on the shared context so the next one does not re-derive it.
+      cacheDir: cfg.cacheDir,
     };
     try {
       let outcome;
@@ -528,14 +581,25 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     let cacheAge: number | null = null;
     let cachedAt: string | null = null;
     let cachedStage: StageClass = 'http';
+    // by design: the EXTRACTION is cached beside the body, not re-derived from it.
+    // Measured on developers.forem.com/api/v1 — a fresh fetch fell back to text-density and
+    // produced 383,066 chars containing the endpoint list; every cache hit re-extracted the
+    // same body, readability succeeded on its own terms, and 242,070 chars came back with
+    // those lines gone. Same URL, same flags, quietly different and lesser content, with
+    // nothing in the output saying so. Only the body was stored, so the ladder's decision to
+    // reject readability was thrown away and silently reversed on every subsequent read.
+    let cachedOutcome: ExtractOutcome | null = null;
     if (flags.cache === 'use') {
       for (const st of ['http', 'browser', 'stealth'] as StageClass[]) {
-        const hit = await cache.get<{ html: string; finalUrl: string; status: number | null }>(
+        const hit = await cache.get<CachedPage>(
           { canonicalUrl: canonical, sessionId: sessionKey, stageClass: st },
           flags.maxAgeSeconds,
         );
         if (hit) {
           cachedHtml = hit.payload.html;
+          // Entries written before extraction was cached have no `outcome`; those re-extract,
+          // which is the old behaviour rather than a miss, so an upgrade costs nobody a refetch.
+          cachedOutcome = hit.payload.outcome ?? null;
           cacheAge = hit.ageSeconds;
           cachedAt = hit.cachedAt;
           cachedStage = st;
@@ -575,7 +639,7 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
     if (cachedHtml) {
       const { extract } = await import('../transform/extract.js');
       const { classify } = await import('../acquire/detect.js');
-      outcome = await extract(cachedHtml, url);
+      outcome = cachedOutcome ?? (await extract(cachedHtml, url));
       const text = outcome?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
       cls = classify({
         status: 200,
@@ -608,12 +672,29 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       observedUa = a.observedUserAgent;
       upstreamMethod = a.upstreamMethod;
       if (flags.cache !== 'off' && a.ok && rawHtml) {
-        await cache.set({ canonicalUrl: canonical, sessionId: sessionKey, stageClass: stageUsed }, {
+        await cache.set<CachedPage>({ canonicalUrl: canonical, sessionId: sessionKey, stageClass: stageUsed }, {
           html: rawHtml,
           finalUrl,
           status,
+          // The result the ladder actually settled on, so a hit replays it rather than
+          // re-deciding. See the comment at the read site for what re-deciding cost.
+          outcome: outcome ?? null,
         });
       }
+    }
+
+    if (flags.raw) {
+      // Deliberately NOT wrapped in the content nonce or `page_derived`: this is a
+      // developer view for writing selectors, not page text being handed to a model as
+      // content. It is printed exactly as received so a selector written against it
+      // matches what the channel will actually parse.
+      const body = flags.maxChars && flags.maxChars > 0 ? rawHtml.slice(0, flags.maxChars) : rawHtml;
+      process.stdout.write(body.endsWith('\n') ? body : body + '\n');
+      if (body.length < rawHtml.length) {
+        process.stderr.write(`af: truncated to ${body.length} of ${rawHtml.length} bytes (--max-chars)\n`);
+      }
+      process.stderr.write(`af: raw body, ${rawHtml.length} bytes, http ${status ?? '?'} via ${stageUsed}\n`);
+      return status === 404 || status === 410 ? EXIT.NOT_FOUND : EXIT.OK;
     }
 
     const extractedText = outcome?.markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '') ?? '';
@@ -765,6 +846,13 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
           pool_size: exitPool.size(),
         },
         cache: { hit: cachedHtml !== null, cached_at: cachedAt, age_seconds: cacheAge },
+        // by design: the UPSTREAM STATUS is always reported. It appeared nowhere in the
+        // output, so a caller handed a site's own 404 page could not tell "this endpoint does
+        // not exist" from "here is the page" — measured while probing for an API base path,
+        // where two non-existent endpoints came back as ordinary successful reads. The body is
+        // still emitted (a 403 challenge page is worth seeing); what changes is that the
+        // caller can now see what the server said.
+        http_status: status,
         robots: { decision: robotsVerdict.decision, source: robotsVerdict.source },
         extractor: outcome.strategy,
         extractor_selection_reason: outcome.selection_reason,
@@ -824,6 +912,13 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
           ? JSON.stringify(res, null, 2) + '\n'
           : renderMarkdown(res),
     );
+    // by design: a 404/410 exits NOT_FOUND even though the body is on stdout. The taxonomy
+    // has always carried this code and nothing ever returned it, so a page that does not
+    // exist was indistinguishable from one that does — measured while probing for an API
+    // base path, where the site's own 404 page arrived as a perfectly ordinary exit 0.
+    // Only these two codes: they are the ones that MEAN "gone". A 403 or a 401 is a refusal
+    // to serve something that does exist, and both already have their own codes upstream.
+    if (status === 404 || status === 410) return EXIT.NOT_FOUND;
     // by design: SOFT_DEGRADED is success-with-warning — the payload IS on stdout,
     // so a caller can use the partial article while knowing it is partial.
     return res.degraded ? EXIT.SOFT_DEGRADED : EXIT.OK;

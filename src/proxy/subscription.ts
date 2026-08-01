@@ -17,10 +17,19 @@
 import { mkdir, readFile, writeFile, readdir, unlink, rename, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { parse as parseYaml } from 'yaml';
 
 export interface ProxyNode {
   name: string;
-  type: 'ss' | 'trojan' | 'vmess' | 'vless';
+  /**
+   * The protocol, as mihomo names it.
+   *
+   * by design: an open string, not a union of the four af can parse from a URI. mihomo is
+   * what has to understand the protocol; af only carries the object and needs the `name` to
+   * address it through the controller. A closed union would reject `anytls`, `hysteria2` and
+   * whatever ships next — protocols af never has to implement to route through.
+   */
+  type: string;
   server: string;
   port: number;
   cipher?: string;
@@ -120,7 +129,53 @@ function safeDecode(s: string): string {
  * duplicate proxy names outright, and dropping the second would silently discard a working
  * exit.
  */
+/**
+ * Nodes from a full clash/mihomo YAML config.
+ *
+ * by design: the node objects are taken VERBATIM. af does not model the protocols — the
+ * 141-node subscription this was written for is entirely `anytls`, which af has no parser
+ * for and does not need one for, because `buildConfig` passes `proxies` straight through to
+ * mihomo and only ever reads `name`. Re-implementing each protocol's fields would add a
+ * maintenance burden whose only effect is to reject protocols that already work.
+ *
+ * Anything under `proxy-groups` is deliberately NOT collected: a group is a reference to
+ * other nodes, and including one would produce a config whose group points at itself.
+ */
+function parseClashYaml(text: string): ProxyNode[] {
+  let doc: unknown;
+  try {
+    doc = parseYaml(text, { merge: true, maxAliasCount: -1 });
+  } catch {
+    return [];
+  }
+  if (doc === null || typeof doc !== 'object') return [];
+  const raw = (doc as Record<string, unknown>)['proxies'];
+  if (!Array.isArray(raw)) return [];
+  const out: ProxyNode[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue;
+    const o = item as Record<string, unknown>;
+    const name = typeof o['name'] === 'string' ? o['name'].trim() : '';
+    const type = typeof o['type'] === 'string' ? o['type'] : '';
+    const server = typeof o['server'] === 'string' ? o['server'] : '';
+    // A group has no server; a node without one cannot be dialled either way.
+    if (!name || !type || !server) continue;
+    const port = Number(o['port']);
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) continue;
+    out.push({ ...o, name, type, server, port } as ProxyNode);
+  }
+  return out;
+}
+
 export function parseSubscription(body: string): ProxyNode[] {
+  // Decided from the CONTENT, never from a content-type header: measured, one provider
+  // serves a 462 KB clash config as `application/octet-stream`, and the header would have
+  // rejected a body that parses perfectly.
+  if (/^\s*(?:#|[a-z-]+:)/m.test(body) && /\bproxies\s*:/.test(body)) {
+    const fromYaml = parseClashYaml(body);
+    if (fromYaml.length > 0) return uniqueNames(fromYaml);
+  }
+
   let text = body;
   const head = body.slice(0, 400);
   if (!body.includes('://') && /^[A-Za-z0-9+/=\s]+$/.test(head)) {
@@ -132,12 +187,25 @@ export function parseSubscription(body: string): ProxyNode[] {
   }
 
   const nodes: ProxyNode[] = [];
-  const used = new Set<string>();
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
     const n = parseSsUri(line);
-    if (!n) continue;
+    if (n) nodes.push(n);
+  }
+  return uniqueNames(nodes);
+}
+
+/**
+ * Make names unique, keeping every node.
+ *
+ * Measured: a real subscription contains two nodes both called "🇭🇰 Hong Kong". mihomo
+ * refuses a config with duplicate proxy names outright, and dropping the second would
+ * silently discard a working exit — so they are renamed, not deduplicated.
+ */
+function uniqueNames(nodes: ProxyNode[]): ProxyNode[] {
+  const used = new Set<string>();
+  return nodes.map((n) => {
     let name = n.name;
     if (used.has(name)) {
       let i = 2;
@@ -145,15 +213,28 @@ export function parseSubscription(body: string): ProxyNode[] {
       name = `${name} #${i}`;
     }
     used.add(name);
-    nodes.push({ ...n, name });
-  }
-  return nodes;
+    return { ...n, name };
+  });
 }
 
 /** A node whose name says the exit is a residential address rather than a datacentre. */
 export function isResidential(node: ProxyNode): boolean {
   return /residential|home|isp/i.test(node.name);
 }
+
+/**
+ * What to send when asking for a subscription.
+ *
+ * by design: af identifies as a clash client here, because that is what it is doing —
+ * fetching a clash config to hand to mihomo. Providers branch on this: measured, one
+ * answers a browser UA with a 63-byte notice in Chinese telling the human to open a web
+ * panel, and the same URL with a clash UA returns the full 462 KB config. Sending the
+ * browser fingerprint was not more honest, it was simply wrong about what af was doing.
+ */
+export const SUBSCRIPTION_HEADERS: Record<string, string> = {
+  'User-Agent': 'clash-verge/v1.6.0',
+  Accept: '*/*',
+};
 
 export function subscriptionId(url: string): string {
   return createHash('sha256').update(url).digest('hex').slice(0, 12);
@@ -170,12 +251,34 @@ export function tokenFingerprint(url: string): string {
   return createHash('sha256').update(url).digest('hex').slice(12, 20);
 }
 
+/**
+ * Reduce a subscription URL to something safe to print.
+ *
+ * by design: FAIL-CLOSED. The whole query string goes, plus userinfo and any path segment
+ * long enough to be an opaque token — not just parameters whose NAME looks sensitive.
+ *
+ * The previous version redacted only keys matching /token|key|secret|.../ and was measured
+ * to print a complete working subscription, credential and all: that provider puts the
+ * entire credential in a single unnamed base64 query blob, so there was no key to match and
+ * the redactor passed it through verbatim. A redactor that only removes secrets it
+ * recognises is not a redactor — the ones it fails to recognise are exactly the ones nobody
+ * anticipated, and this output is meant to be safe to paste into a bug report.
+ *
+ * The host and path shape are kept because identifying WHICH subscription is the entire
+ * point of printing it at all; `tokenFingerprint` distinguishes two from the same host.
+ */
 export function redactUrl(url: string): string {
   try {
     const u = new URL(url);
-    for (const k of [...u.searchParams.keys()]) {
-      if (/token|key|secret|auth|sid|uuid/i.test(k)) u.searchParams.set(k, '<redacted>');
-    }
+    u.username = '';
+    u.password = '';
+    if (u.search) u.search = '?<redacted>';
+    // A long opaque path segment is a credential in path clothing — several providers ship
+    // subscriptions as https://host/<40-char-token>.
+    u.pathname = u.pathname
+      .split('/')
+      .map((seg) => (seg.length >= 24 && !seg.includes('.') ? '<redacted>' : seg))
+      .join('/');
     return u.toString();
   } catch {
     return '<unparseable url>';

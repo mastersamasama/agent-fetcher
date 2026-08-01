@@ -10,12 +10,14 @@
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EXIT, afError } from '../contract/errors.js';
+import { ensureBinary } from '../proxy/download.js';
 import { loadConfig } from '../config.js';
 import { transportFetch } from '../transport/client.js';
 import {
   SubscriptionStore,
   parseSubscription,
   redactUrl,
+  SUBSCRIPTION_HEADERS,
   tokenFingerprint,
   isResidential,
   type ProxyNode,
@@ -24,6 +26,7 @@ import {
   mihomoPaths,
   binaryPresent,
   ensureSecret,
+  readSecret,
   buildConfig,
   start,
   controllerUp,
@@ -71,7 +74,7 @@ export async function runProxySubAdd(url: string, label: string | null, asJson: 
 
   // Fetched immediately, because a subscription that cannot be parsed should fail now
   // rather than the first time someone needs an exit.
-  const r = await transportFetch({ url, timeout: 25000, includeRawHtml: true });
+  const r = await transportFetch({ url, timeout: 25000, includeRawHtml: true, headers: SUBSCRIPTION_HEADERS });
   const nodes = parseSubscription(r.rawHtml ?? '');
   sub.last_fetched_at = new Date().toISOString();
   sub.last_node_count = nodes.length;
@@ -157,7 +160,7 @@ async function allNodes(cacheDir: string): Promise<{ nodes: ProxyNode[]; problem
   const problems: string[] = [];
   const used = new Set<string>();
   for (const s of subs) {
-    const r = await transportFetch({ url: s.url, timeout: 25000, includeRawHtml: true });
+    const r = await transportFetch({ url: s.url, timeout: 25000, includeRawHtml: true, headers: SUBSCRIPTION_HEADERS });
     const parsed = parseSubscription(r.rawHtml ?? '');
     if (parsed.length === 0) {
       problems.push(`${s.label}: ${r.error ?? 'no nodes'}`);
@@ -185,34 +188,51 @@ async function allNodes(cacheDir: string): Promise<{ nodes: ProxyNode[]; problem
 
 async function ensureRunning(cacheDir: string): Promise<{ controller: Controller; nodes: ProxyNode[] } | number> {
   const paths = mihomoPaths(cacheDir);
-  if (!(await binaryPresent(cacheDir))) {
-    process.stdout.write(
-      JSON.stringify(
-        afError('TIER_UNAVAILABLE', 'mihomo is not installed.', { expected_at: paths.binary }, {
-          human: `Download the mihomo binary for your platform from https://github.com/MetaCubeX/mihomo/releases and put it at ${paths.binary} (or set AF_MIHOMO_PATH).`,
-          agent:
-            'af manages its OWN mihomo instance on a separate port, so this does not conflict with any client the user already runs. Report the path and stop; this needs a human to download a binary.',
-        }),
-        null,
-        2,
-      ) + '\n',
-    );
-    return EXIT.TIER_UNAVAILABLE;
-  }
 
+  // by design: NODES ARE RESOLVED FIRST, before the kernel is fetched. Measured on a fresh
+  // profile with no subscription: af downloaded 47 MB and then reported "no proxy nodes are
+  // available" — it paid for a kernel it had already established it had nothing to run
+  // through. Cheap question first.
   const { nodes, problems } = await allNodes(cacheDir);
   if (nodes.length === 0) {
     process.stdout.write(
       JSON.stringify(
         afError('CONFIG_ERROR', 'No proxy nodes are available.', { problems }, {
           human: 'Add a subscription: af proxy sub add <url>',
-          agent: 'No subscription is stored, or every stored one failed to yield nodes. evidence.problems says which.',
+          agent:
+            'No subscription is stored, or every stored one failed to yield nodes. evidence.problems says which. Nothing was downloaded: af fetches the proxy kernel only once there is something to route through it.',
         }),
         null,
         2,
       ) + '\n',
     );
     return EXIT.CONFIG_ERROR;
+  }
+
+  if (!(await binaryPresent(cacheDir))) {
+    // by design: fetched HERE, not in a postinstall script. Someone who never touches
+    // `af proxy` should not pay 47 MB for a kernel they will not run, and a network fetch
+    // during `npm install` fails in exactly the environments least able to explain why.
+    const got = await ensureBinary(paths.binary, { onProgress: (m) => process.stderr.write(`af: ${m}\n`) });
+    if (!got.ok) {
+      process.stdout.write(
+        JSON.stringify(
+          afError(
+            'TIER_UNAVAILABLE',
+            'The proxy kernel could not be obtained.',
+            { expected_at: paths.binary, version: got.version, detail: got.error },
+            {
+              human: `af tried to download mihomo ${got.version} and could not (${got.error}). Fetch it from https://github.com/MetaCubeX/mihomo/releases, put the executable at ${paths.binary}, or set AF_MIHOMO_PATH.`,
+              agent:
+                'af downloads this itself on first use; evidence.detail says why that failed. af manages its OWN instance on a separate port, so it never conflicts with a client the user already runs.',
+            },
+          ),
+          null,
+          2,
+        ) + '\n',
+      );
+      return EXIT.TIER_UNAVAILABLE;
+    }
   }
 
   const secret = await ensureSecret(paths);
@@ -349,10 +369,15 @@ export async function runProxyStatus(asJson: boolean): Promise<number> {
   const subs = await storeFor(cfg.cacheDir).list();
   let current: string | null = null;
   if (up) {
-    try {
-      current = await selected({ base: `http://127.0.0.1:${AF_CONTROLLER_PORT}`, secret: await ensureSecret(paths) });
-    } catch {
-      /* running but not ours, or not ready */
+    // Read, never create: a status query must not leave state behind, and a secret we just
+    // invented could not authenticate to an instance that is already running anyway.
+    const secret = await readSecret(paths);
+    if (secret) {
+      try {
+        current = await selected({ base: `http://127.0.0.1:${AF_CONTROLLER_PORT}`, secret });
+      } catch {
+        /* running but not ours, or not ready */
+      }
     }
   }
   return emit(

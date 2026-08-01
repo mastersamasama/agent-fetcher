@@ -2,10 +2,20 @@
  * `af login <url>` — human-only. Opens a real browser, waits for a sign-in, then
  * snapshots the cookies into the vault.
  *
- * by design: HUMAN-ONLY, and enforced rather than merely documented. It opens a
- * visible window on someone's desktop, so an agent must not be able to trigger it as
- * a side effect of a fetch. A TTY check alone is not enough — agents commonly run
- * inside a pty and would pass it — so a positive confirmation flag is also required.
+ * by design: HUMAN-ONLY, and enforced rather than merely documented. It opens a visible
+ * window on someone's desktop, so it must not be reachable as a side effect of a fetch.
+ * THREE things enforce that, and a fourth was removed for being theatre:
+ *
+ *   `--i-am-a-human` — a deliberate, visible act. This is the real gate.
+ *   `AF_NON_INTERACTIVE=1` — an explicit opt-out for CI and cron, honoured absolutely.
+ *   an interactive desktop — a window cannot be shown without one, and that is checked.
+ *
+ * REMOVED: a `process.stdin.isTTY` requirement. It never actually stopped an agent — an
+ * agent runs in a pty and passes it — while it DID stop a real person, measured: running
+ * `af login` through a tool that pipes stdin failed with HUMAN_REQUIRED even though a
+ * human had typed the command themselves. A check that produces false negatives for the
+ * user and no true negatives for the threat is worse than none, because it teaches people
+ * to work around it.
  *
  * by design: cookies are exported from the LIVE context while the browser is still
  * running, not read from Chrome's on-disk store. Chrome 127+ App-Bound Encryption
@@ -29,21 +39,26 @@ export interface LoginFlags {
 
 export async function runLogin(url: string, flags: LoginFlags): Promise<number> {
   const nonInteractive = process.env['AF_NON_INTERACTIVE'] === '1';
-  const looksHuman = flags.iAmAHuman && process.stdin.isTTY === true && !nonInteractive;
+  const authorised = flags.iAmAHuman && !nonInteractive;
 
-  if (!looksHuman) {
+  if (!authorised) {
     process.stdout.write(
       JSON.stringify(
         afError(
           'HUMAN_REQUIRED',
-          'af login needs a human at the keyboard.',
+          nonInteractive
+            ? 'AF_NON_INTERACTIVE=1 is set, so af login will not open a window.'
+            : 'af login needs the --i-am-a-human flag.',
           {
-            stdin_is_tty: process.stdin.isTTY === true,
             confirmation_flag: flags.iAmAHuman,
             af_non_interactive: nonInteractive,
+            // Reported but NOT required — see the header for why it stopped being a gate.
+            stdin_is_tty: process.stdin.isTTY === true,
           },
           {
-            human: `Run interactively: af login ${url} --i-am-a-human`,
+            human: nonInteractive
+              ? 'Unset AF_NON_INTERACTIVE to allow it.'
+              : `Run: af login ${url} --i-am-a-human`,
             agent:
               'This command opens a visible browser window on a person\'s desktop and must not be invoked by an agent. Report to the user that a human needs to run it; do not retry.',
           },
@@ -98,20 +113,32 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
     // Watch the page instead of waiting for the person to tell us they finished. The
     // human's whole job is to sign in or clear the challenge; anything beyond that is
     // this tool making its own bookkeeping someone else's problem. See handoff.ts.
-    // by design: the mode is decided from the PAGE, not from a flag. A page that is
-    // blocking has a gate to clear; a page that is not is one the person wants to sign in
-    // to anyway — which is why they typed `af login` about a site that loads fine.
+    // by design: ALWAYS `establish_session`, never a guess between the two modes. That
+    // guess was the bug: classifying bilibili's home page as gated (it carries a permanent
+    // login modal in its DOM) made the wait watch for a gate that can never clear, and it
+    // sat through a completed login that had already written SESSDATA. `establish_session`
+    // watches the gate AND the cookies, so being wrong about which one will fire costs
+    // nothing.
     const preGate = await classifyLiveGate(page);
-    const mode = preGate === null ? 'establish_session' : 'clear_gate';
-    if (mode === 'establish_session') {
-      process.stderr.write('af: this page is not blocking you — waiting for you to sign in.\n');
-    }
+    process.stderr.write(
+      preGate
+        ? `af: this page is showing a ${preGate} gate — clearing it or signing in both count.\n`
+        : 'af: this page is not blocking you — waiting for you to sign in.\n',
+    );
     const outcome = await waitForGate(ctx, page, {
       timeoutMs: flags.waitSeconds * 1000,
-      mode,
+      mode: 'establish_session',
       onProgress: (m) => process.stderr.write(`af: ${m}\n`),
     });
 
+    if (!outcome.cleared && outcome.reason !== 'no_gate_present') {
+      // Said plainly rather than buried in the JSON: the difference between "your session
+      // is stored" and "you were not signed in when this ended" is the whole point, and a
+      // person who scanned a QR code slightly too slowly needs to know which happened.
+      process.stderr.write(
+        `af: no sign-in was detected (${outcome.reason}) — storing whatever cookies exist, which may be anonymous.\n`,
+      );
+    }
     if (outcome.cleared) {
       // `gate` is null in establish_session mode, where nothing was blocking and the person
       // simply signed in — saying "null cleared" there would be nonsense.
@@ -179,6 +206,10 @@ export async function runLogin(url: string, flags: LoginFlags): Promise<number> 
           session_id: saved.id,
           host,
           cookie_count: cookies.length,
+          // The honest headline. `ok: true` only ever meant "something was stored"; this
+          // says whether a SIGN-IN was actually observed, which is what the caller cares
+          // about and what a stored-but-anonymous session gets wrong.
+          signed_in: outcome.cleared,
           /** Named separately because only the browser stage can replay it. */
           local_storage_keys: state.origins.reduce((n, o) => n + o.localStorage.length, 0),
           cleared_gate: session.cleared_gate,

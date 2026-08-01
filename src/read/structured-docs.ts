@@ -114,6 +114,57 @@ export async function readCsv(bytes: Buffer, ctx: ReaderContext): Promise<ReadOu
 }
 
 /**
+ * Plain text that is not prose: YAML, TOML, INI, .txt, a log.
+ *
+ * WHY THIS EXISTS: these used to fall through to the HTML pipeline, which found no article
+ * and reported EXTRACTION_EMPTY with the message "the served HTML assembles its body with
+ * JavaScript". Measured on an OpenAPI spec at developers.forem.com — a 200 response, plainly
+ * readable, and the diagnosis was not merely unhelpful but FALSE: it sent the caller up the
+ * full browser ladder, ~12s, chasing client-side rendering on a document that has no script
+ * in it. A wrong explanation costs more than no explanation, because it is actionable.
+ *
+ * by design: emitted inside a fence, unmodified. YAML is whitespace-significant, so
+ * reflowing it as prose would change what it means; and the caller asked for the document,
+ * not for a summary of it.
+ */
+export async function readText(bytes: Buffer, ctx: ReaderContext, hint: string): Promise<ReadOutcome> {
+  const text = bytes.toString('utf8').replace(/^\ufeff/, '');
+  if (text.trim().length === 0) return blank('text', 'plain', ctx);
+  const lines = text.split(/\r?\n/);
+  const shown = lines.slice(0, MAX_TEXT_LINES).join('\n');
+  const parts = [`\`\`\`${hint}`, shown, '\`\`\`'];
+  if (lines.length > MAX_TEXT_LINES) {
+    parts.push(`\n_${lines.length - MAX_TEXT_LINES} further lines not shown; use --full._`);
+  }
+  return {
+    format: 'text',
+    reader: 'plain',
+    markdown: parts.join('\n'),
+    assets: [],
+    links: [],
+    // The first `# heading`-ish or `title:` line, if the document offers one; never invented.
+    title: firstTitleLine(lines),
+    lang: null,
+    byline: null,
+    meta: { lines: lines.length, bytes: bytes.length, syntax: hint || 'plain' },
+    emptyReason: null,
+  };
+}
+
+/** How many lines of a plain document to show before pointing at `--full`. */
+const MAX_TEXT_LINES = 4000;
+
+function firstTitleLine(lines: string[]): string | null {
+  for (const l of lines.slice(0, 40)) {
+    const md = /^#\s+(.{1,120})$/.exec(l.trim());
+    if (md) return md[1]!.trim();
+    const yaml = /^(?:title|name)\s*:\s*["']?(.{1,120}?)["']?\s*$/i.exec(l);
+    if (yaml) return yaml[1]!.trim();
+  }
+  return null;
+}
+
+/**
  * XML as an indented outline.
  *
  * by design: NOT converted to a table or to prose. An arbitrary XML document has no

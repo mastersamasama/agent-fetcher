@@ -93,7 +93,13 @@ export async function runCacheSetPath(dir: string, move: boolean, asJson: boolea
   const moved: string[] = [];
   const moveFailed: Array<{ what: string; why: string }> = [];
   if (move) {
-    for (const what of ['sessions', 'docs', 'ladder', 'robots', 'limiter', 'assets', 'profiles']) {
+    // by design: `mihomo` is in this list even though every file in it is reproducible.
+    // Its `config.yaml` is GENERATED FROM the subscription and therefore carries a
+    // credential per node, so leaving it behind would strand proxy credentials at a path
+    // the user believes they have vacated. `sessions/` (which holds the subscriptions
+    // themselves, under `sessions/subscriptions/`) moves for the stronger reason that a
+    // refetch cannot rebuild a human's login.
+    for (const what of ['sessions', 'docs', 'ladder', 'robots', 'limiter', 'assets', 'profiles', 'mihomo']) {
       const from = join(previous, what);
       const to = join(target, what);
       try {

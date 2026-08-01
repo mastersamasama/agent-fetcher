@@ -17,6 +17,8 @@ import { buildConfig, AF_MIXED_PORT, AF_CONTROLLER_PORT, GROUP_NAME } from '../p
 import { sniff, isMediaUrl } from '../read/sniff.js';
 import { vttToMarkdown } from '../read/media.js';
 import { describeShape } from '../transform/structured.js';
+import { chooseAsset, extractBinary, MIHOMO_VERSION, YTDLP } from '../proxy/download.js';
+import { gzipSync } from 'node:zlib';
 
 // Shape taken verbatim from the measured subscription, with the credentials replaced.
 const SS = `ss://${Buffer.from('aes-128-gcm:secretpassword').toString('base64')}@node.example.test:9527/?plugin=simple-obfs%3Bobfs%3Dhttp%3Bobfs-host%3Dcdn.example.com#%F0%9F%87%AD%F0%9F%87%B0%20Hong%20Kong`;
@@ -81,15 +83,32 @@ describe('redaction — this output must be safe to paste anywhere', () => {
     const r = redactUrl(url);
     expect(r).not.toContain('deadbeefcafe1234');
     expect(r).toContain('%3Credacted%3E');
-    // Everything that is not secret survives, so the row is still identifiable.
+    // The host and path survive, which is what makes the row identifiable.
     expect(r).toContain('provider.test');
-    expect(r).toContain('flag=clash');
+    expect(r).toContain('/api/v1/client/subscribe');
   });
 
-  it('redacts every credential-shaped parameter, not just `token`', () => {
-    for (const k of ['token', 'key', 'secret', 'auth', 'sid', 'uuid']) {
+  it('drops the WHOLE query, not only parameters whose name looks sensitive', () => {
+    // Measured leak: a provider that puts its entire credential in one unnamed base64
+    // query blob defeated name-based redaction completely and the full working
+    // subscription was printed. A redactor that only removes secrets it recognises fails
+    // open on every shape nobody thought of, so the query goes wholesale — including
+    // benign parameters, which are not worth the risk of guessing wrong.
+    const blob = 'https://cdn.test/?L2Rvd25sb2FkQ29uZmlnL0NsYXNoLmFzcHg_dXJrPVNFTlNJVElWRQ==';
+    expect(redactUrl(blob)).not.toContain('SENSITIVE');
+    expect(redactUrl(blob)).not.toContain('L2Rvd25sb2Fk');
+    for (const k of ['token', 'key', 'secret', 'auth', 'sid', 'uuid', 'unnamed', 'flag']) {
       expect(redactUrl(`https://x.test/?${k}=SENSITIVE`)).not.toContain('SENSITIVE');
     }
+  });
+
+  it('redacts a credential carried as a path segment, and keeps ordinary filenames', () => {
+    expect(redactUrl('https://x.test/9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f00')).not.toContain('9f8a7b6c');
+    expect(redactUrl('https://x.test/sub.yaml')).toContain('sub.yaml');
+  });
+
+  it('strips userinfo, which is a credential the query rules would never see', () => {
+    expect(redactUrl('https://user:hunter2@x.test/sub.yaml')).not.toContain('hunter2');
   });
 
   it('never leaks the token through the fingerprint', () => {
@@ -434,5 +453,83 @@ describe('json_api envelope handling', () => {
     // Otherwise `&lt;script&gt;` would be unescaped into a live tag.
     const { fillTemplate } = await import('../retrieve/jsonapi.js');
     expect(fillTemplate('{t}', { t: '&lt;script&gt;alert(1)&lt;/script&gt;' })).toBe('<script>alert(1)</script>');
+  });
+});
+
+describe('kernel binary acquisition', () => {
+  it('translates node platform names to the ones the release uses', () => {
+    // node says x64 where Go says amd64; picking the wrong asset downloads 17 MB that
+    // will not execute, and the failure surfaces far from its cause.
+    expect(chooseAsset('win32', 'x64')?.slug).toBe('windows-amd64');
+    expect(chooseAsset('darwin', 'arm64')?.slug).toBe('darwin-arm64');
+    expect(chooseAsset('linux', 'x64')?.slug).toBe('linux-amd64');
+  });
+
+  it('picks the archive format each platform actually publishes', () => {
+    expect(chooseAsset('win32', 'x64')?.archive).toBe('zip');
+    expect(chooseAsset('linux', 'arm64')?.archive).toBe('gz');
+  });
+
+  it('reports an unsupported platform instead of guessing a url', () => {
+    // A guessed URL 404s, and a 404 body written as the binary fails later with an error
+    // about the config — a long way from the real cause.
+    expect(chooseAsset('freebsd' as NodeJS.Platform, 'x64')).toBeNull();
+    expect(chooseAsset('linux', 'ia32')).toBeNull();
+  });
+
+  it('pins the version rather than tracking latest', () => {
+    // A kernel that changes underneath a user changes how their traffic routes, with no
+    // local edit to explain it.
+    expect(chooseAsset('linux', 'x64')?.url).toContain(MIHOMO_VERSION);
+    expect(MIHOMO_VERSION).toMatch(/^v\d+\.\d+\.\d+$/);
+  });
+
+  it('refuses an archive whose contents are not an executable', () => {
+    // GitHub answers a wrong URL with an HTML error page; saved as mihomo.exe it would
+    // fail at spawn time with a misleading message.
+    const html = Buffer.from('<!doctype html><title>404</title>'.repeat(200));
+    expect(() => extractBinary(gzipSync(html), 'gz')).toThrow(/did not contain an executable/);
+  });
+
+  it('accepts a real executable signature', () => {
+    const pe = Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(8192)]);
+    expect(extractBinary(gzipSync(pe), 'gz').length).toBe(pe.length);
+    const elf = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(8192)]);
+    expect(extractBinary(gzipSync(elf), 'gz').length).toBe(elf.length);
+  });
+});
+
+describe('yt-dlp acquisition', () => {
+  it('maps every platform to a published standalone asset', () => {
+    expect(YTDLP.asset('win32', 'x64')?.slug).toBe('yt-dlp.exe');
+    expect(YTDLP.asset('linux', 'x64')?.slug).toBe('yt-dlp_linux');
+    expect(YTDLP.asset('linux', 'arm64')?.slug).toBe('yt-dlp_linux_aarch64');
+  });
+
+  it('uses the universal macOS build for both architectures', () => {
+    // The macOS asset is universal2 — one file, not one per arch, so arm64 must not be
+    // reported as unsupported.
+    expect(YTDLP.asset('darwin', 'arm64')?.slug).toBe('yt-dlp_macos');
+    expect(YTDLP.asset('darwin', 'x64')?.slug).toBe('yt-dlp_macos');
+  });
+
+  it('treats the asset as the executable, with nothing to decompress', () => {
+    expect(YTDLP.asset('linux', 'x64')?.archive).toBe('raw');
+  });
+
+  it('reports an unsupported platform rather than guessing', () => {
+    expect(YTDLP.asset('freebsd' as NodeJS.Platform, 'x64')).toBeNull();
+  });
+
+  it('pins a version instead of tracking latest', () => {
+    // yt-dlp changes extractor behaviour constantly; an unpinned fetch would change what
+    // af can read with no local edit to explain it.
+    expect(YTDLP.asset('win32', 'x64')?.url).toContain(YTDLP.version);
+    expect(YTDLP.version).toMatch(/^\d{4}\.\d{2}\.\d{2}$/);
+  });
+
+  it('passes a raw asset through untouched', () => {
+    const pe = Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(8192)]);
+    expect(extractBinary(pe, 'raw').equals(pe)).toBe(true);
   });
 });

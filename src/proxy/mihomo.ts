@@ -77,6 +77,23 @@ export async function binaryPresent(cacheDir: string): Promise<boolean> {
  * inspect traffic; an unauthenticated one bound even to loopback is reachable by every
  * process on the machine, including a browser page via a plain form POST.
  */
+/**
+ * The stored secret, or null.
+ *
+ * by design: READ-ONLY. `af proxy status` used `ensureSecret`, which meant a status query
+ * created state — and pointlessly: a freshly generated secret cannot authenticate to a
+ * controller that is already running with a different one, so the request failed anyway and
+ * the error was swallowed. Absent secret now means "not ours", which is the truth.
+ */
+export async function readSecret(paths: MihomoPaths): Promise<string | null> {
+  try {
+    const s = (await readFile(paths.secretPath, 'utf8')).trim();
+    return s || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function ensureSecret(paths: MihomoPaths): Promise<string> {
   try {
     const s = (await readFile(paths.secretPath, 'utf8')).trim();
@@ -115,6 +132,42 @@ export function buildConfig(opts: ConfigOptions): string {
       // Loopback only. This controller can change where af's traffic exits.
       'external-controller': `127.0.0.1:${opts.controllerPort ?? AF_CONTROLLER_PORT}`,
       secret: opts.secret,
+      // by design: af's kernel resolves node hostnames ITSELF, over DoH, instead of asking
+      // the operating system.
+      //
+      // WHY: measured on a machine also running Clash Verge — a system-wide client with
+      // fake-ip enabled hijacks DNS for every process, so every node hostname resolves to
+      // Clash's 198.18.0.0/15 reserved range and af's kernel dials an address only the
+      // OTHER client can route. Resolving over HTTPS to an IP literal needs no bootstrap
+      // lookup, so there is nothing left for the interception to answer: measured, the OS
+      // returned 198.18.0.206 for a node hostname where this resolver returns the real
+      // 155.254.102.213.
+      //
+      // Stated precisely, because it is tempting to over-claim: this removes af's
+      // DEPENDENCE on a resolver it does not control. It is NOT established that fake-ip
+      // alone breaks reachability — a second subscription whose hostnames are hijacked
+      // identically reached 54 of 56 nodes, because the other client's TUN maps its own
+      // fake addresses back. What that arrangement does guarantee is that af's traffic
+      // leaves through the OTHER client's exit rather than the node af selected, which
+      // makes per-node selection meaningless — measured: two nodes in different countries
+      // both egressed from the same address.
+      //
+      // `enhanced-mode: normal` is explicit: af must NOT create a fake-ip layer of its own.
+      // Two nested fake-ip mappings is the failure this exists to escape.
+      dns: {
+        enable: true,
+        'enhanced-mode': 'normal',
+        // Plain `listen` is omitted: this resolver serves af's kernel, not the machine.
+        'prefer-h3': false,
+        'use-hosts': false,
+        'use-system-hosts': false,
+        // IP literals, so resolving the resolver is never required.
+        nameserver: ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
+        // Node hostnames are resolved DIRECTLY, never through the proxy being dialled —
+        // that would require the node to be reachable in order to learn how to reach it.
+        'proxy-server-nameserver': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
+        'respect-rules': false,
+      },
       proxies: opts.nodes,
       'proxy-groups': [{ name: GROUP_NAME, type: 'select', proxies: names.length ? names : ['DIRECT'] }],
       // `mode: global` plus a single MATCH rule: af wants every request it makes to go

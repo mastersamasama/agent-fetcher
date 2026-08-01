@@ -29,6 +29,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { ensureTool, YTDLP } from '../proxy/download.js';
 
 export interface MediaCapability {
   isMedia: boolean;
@@ -44,6 +45,59 @@ export interface MediaCapability {
  * by design: `generic` is EXCLUDED. It matches everything, and letting it through would
  * route every article to the media reader, which would then try to find a video in it.
  */
+/**
+ * How to invoke yt-dlp on this machine.
+ *
+ * by design: an EXISTING Python module wins over af's own download. Someone with yt-dlp
+ * installed — a package manager, a pinned corporate build, a nightly they are debugging
+ * against — should keep using it, and a second copy fetched behind their back would make
+ * af behave differently from the same command run by hand. af's copy is the fallback that
+ * makes "no Python on this machine" stop being a dead end.
+ *
+ * Resolved lazily and cached for the process: a caller who never reads a video never pays
+ * the probe, and never triggers the download.
+ */
+let runnerPromise: Promise<{ cmd: string; prefix: string[]; via: 'python' | 'bundled' } | null> | null = null;
+
+export function resetYtDlpRunner(): void {
+  runnerPromise = null;
+}
+
+export async function ytDlpRunner(
+  cacheDir: string,
+  onProgress?: (m: string) => void,
+): Promise<{ cmd: string; prefix: string[]; via: 'python' | 'bundled' } | null> {
+  runnerPromise ??= (async () => {
+    if (await pythonModulePresent()) return { cmd: 'python', prefix: ['-m', 'yt_dlp'], via: 'python' as const };
+    const got = await ensureTool(cacheDir, YTDLP, {
+      onProgress,
+      envOverride: process.env['AF_YTDLP_PATH'],
+    });
+    if (!got.ok) return null;
+    return { cmd: got.path, prefix: [], via: 'bundled' as const };
+  })();
+  return runnerPromise;
+}
+
+function pythonModulePresent(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn('python', ['-c', 'import yt_dlp'], { windowsHide: true });
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(false);
+    }, 10000);
+    timer.unref();
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+  });
+}
+
 function askYtDlp(url: string, timeoutMs = 20000): Promise<string | null> {
   const script = `
 import sys, json

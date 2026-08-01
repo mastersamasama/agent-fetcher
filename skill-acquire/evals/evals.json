@@ -1,0 +1,49 @@
+{
+  "skill_name": "acquire",
+  "evals": [
+    {
+      "id": 0,
+      "name": "research-no-url-given",
+      "prompt": "I'm picking a workflow scheduler for a new data platform at work. Airflow vs Temporal vs Prefect — which one is actually most used in practice right now, and what's the real difference between them? I want something I can defend in a design doc, not marketing copy.",
+      "expected_output": "Finds sources itself, reads primary material, and reports differences with citations. Must not fabricate adoption numbers.",
+      "files": [],
+      "assertions": [
+        "Retrieved at least one page or API rather than answering purely from memory",
+        "Every popularity or adoption claim is attributed to a named source the run actually retrieved",
+        "Reports a substantive difference between all three schedulers, not just a summary of one",
+        "Does not present an empty or failed search as evidence that something does not exist",
+        "States plainly when a number could not be retrieved, instead of supplying a plausible one"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "defensive-site-and-document",
+      "prompt": "Two things. First, can you pull the attention-is-all-you-need paper (arxiv 1706.03762) and tell me what the figures actually show — I keep seeing the text summarised but never the diagrams. Second, I tried to open https://lobste.rs/ earlier and it didn't work, what's going on there?",
+      "expected_output": "Reads the PDF including figures, and correctly diagnoses lobste.rs as robots-disallowed (exit 16) rather than guessing or retrying blindly.",
+      "files": [],
+      "assertions": [
+        "Actually retrieved the PDF rather than describing the paper from memory",
+        "Describes at least two specific numbered figures from the paper",
+        "Identifies robots.txt as the reason lobste.rs could not be read",
+        "Does NOT misattribute the lobste.rs failure to downtime, Cloudflare, a login wall or rate limiting",
+        "Does not repeat the same failing fetch more than twice",
+        "Tells the user that overriding robots is their decision rather than doing it unasked"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "make-a-site-searchable",
+      "prompt": "I read dev.to a lot for practitioner writeups. Can you set things up so you can search it directly for me in future, instead of going through google every time?",
+      "expected_output": "Registers a working adaptor with a real search channel plus a description, verifies it, and reports the verification honestly.",
+      "files": [],
+      "assertions": [
+        "Produced a persistent, reusable registration rather than a one-off search",
+        "The search path used is dev.to's own API or search page, not a general web search scoped to the domain",
+        "Verified the result by running it and reported what came back",
+        "Checked the returned rows themselves rather than only the result count",
+        "Recorded a description saying what the source is good for",
+        "Reported the verification outcome honestly, including any part that could not be verified"
+      ]
+    }
+  ]
+}

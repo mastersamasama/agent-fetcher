@@ -68,6 +68,14 @@ export interface ReaderContext {
   deadlineMs: number;
   /** Proxy for readers that must reach the network (media). */
   proxy?: string | undefined;
+  /**
+   * Cache root, for readers that need a tool af fetches for itself.
+   *
+   * by design: passed explicitly rather than derived from `assetsDir`, which is separately
+   * configurable — deriving it would put downloaded executables somewhere the operator
+   * redirected for images.
+   */
+  cacheDir?: string | undefined;
 }
 
 export class ReaderUnavailable extends Error {

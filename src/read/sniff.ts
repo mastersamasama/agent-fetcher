@@ -12,6 +12,15 @@
  * standard, so this is a lookup rather than a guess.
  */
 import type { ReaderFormat } from './types.js';
+
+/** The pathname, or the whole string if it will not parse — never throws mid-sniff. */
+function safePath(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
 import { wellKnownMedia } from './capability.js';
 
 export interface Sniffed {
@@ -43,6 +52,7 @@ export function isMediaUrl(url: string): boolean {
 
 export async function sniff(bytes: Uint8Array, url: string, contentType?: string | null): Promise<Sniffed> {
   if (isMediaUrl(url)) return { format: 'media', via: 'url' };
+  if (/\.(ya?ml|toml|ini|log|conf|cfg)(?:$|[?#])/i.test(safePath(url))) return { format: 'text', via: 'url' };
 
   if (startsWith(bytes, PDF)) return { format: 'pdf', via: 'magic' };
 
@@ -98,6 +108,12 @@ export async function sniff(bytes: Uint8Array, url: string, contentType?: string
     if (ct.includes('epub')) return { format: 'epub', via: 'content_type' };
     if (ct.includes('csv') || ct.includes('tab-separated')) return { format: 'csv', via: 'content_type' };
     if (ct.includes('xml')) return { format: 'xml', via: 'content_type' };
+    // Checked AFTER the body-shape pass, which already claimed anything that parses as JSON
+    // — plenty of APIs label JSON `text/plain`, and reading those as flat text would throw
+    // away the structured rendering.
+    if (ct.includes('yaml') || ct.includes('toml') || ct.includes('text/plain') || ct.includes('markdown')) {
+      return { format: 'text', via: 'content_type' };
+    }
     if (ct.startsWith('text/')) return { format: 'text', via: 'content_type' };
   }
 

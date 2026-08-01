@@ -271,3 +271,64 @@ describe('captureState — what carries the login forward', () => {
     expect(written).toBe(2);
   });
 });
+
+describe('establish_session — the mode af login actually uses', () => {
+  /** A context whose cookie list walks a scripted sequence, with httpOnly preserved. */
+  function cookieCtx(sets: Array<Array<{ name: string; httpOnly?: boolean }>>): BrowserContext {
+    let i = 0;
+    const handlers: Record<string, Array<() => void>> = {};
+    return {
+      cookies: async () => {
+        const set = sets[Math.min(i++, sets.length - 1)] ?? [];
+        return set.map((c) => ({ value: 'v', domain: '.site.test', path: '/', ...c }));
+      },
+      once: (ev: string, fn: () => void) => {
+        (handlers[ev] ??= []).push(fn);
+      },
+    } as unknown as BrowserContext;
+  }
+
+  const ANON = [
+    { name: 'buvid3', httpOnly: false },
+    { name: 'b_nut', httpOnly: false },
+    { name: '_uuid', httpOnly: false },
+    { name: 'sid', httpOnly: false },
+  ];
+
+  it('does NOT call bilibili’s anonymous cookies a sign-in', async () => {
+    // THE regression, twice over. These four are exactly what a real bilibili session held
+    // after 43 seconds of NOT logging in, and `sid` matched a case-insensitive `SID` in the
+    // old name list. The stored session then failed with 账号未登录 somewhere else.
+    const ctx = cookieCtx([[], ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON,
+      ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON, ANON]);
+    const page = fakePage([ARTICLE]);
+    const out = await waitForGate(ctx, page, { timeoutMs: 13_000, mode: 'establish_session' });
+    expect(out.cleared).toBe(false);
+    expect(out.reason).toBe('timeout');
+  }, 20_000);
+
+  it('DOES accept a new httpOnly cookie, which is what a credential looks like', async () => {
+    // A server sets a session cookie httpOnly precisely so a script cannot read it; a
+    // tracking cookie has to be readable to do its job. That is the whole discriminator.
+    const withLogin = [...ANON, { name: 'SESSDATA', httpOnly: true }];
+    const sets = [[], ...Array(30).fill(ANON)];
+    // The credential appears well after the time floor.
+    for (let i = 18; i < sets.length; i += 1) sets[i] = withLogin;
+    const out = await waitForGate(cookieCtx(sets), fakePage([ARTICLE]), {
+      timeoutMs: 25_000,
+      mode: 'establish_session',
+    });
+    expect(out.cleared).toBe(true);
+    expect(out.reason).toBe('identity_cookies');
+  }, 30_000);
+
+  it('refuses to accept anything before the time floor', async () => {
+    // Nobody scans a QR code in two seconds; a page setting its own cookies takes one.
+    const instant = [...ANON, { name: 'SESSDATA', httpOnly: true }];
+    const out = await waitForGate(cookieCtx([[], instant]), fakePage([ARTICLE]), {
+      timeoutMs: 4000,
+      mode: 'establish_session',
+    });
+    expect(out.cleared).toBe(false);
+  }, 12_000);
+});

@@ -1,1 +1,0 @@
-{"ts": "2026-07-30T08:49:15Z", "round": 1, "submitted": 0, "new": 0, "dup": 0, "regressions": [], "discovered_gaps": [], "dry_round_counter": 1, "k_threshold": null, "fixed": [], "gates_verdict": "pass", "target_sha256": "77886e4fc6f9158ef4537c8d003b7560fe641c47e46ad712181d5a9c96a2cbd4", "verdict": "converged", "next_round": false, "notes": ""}
