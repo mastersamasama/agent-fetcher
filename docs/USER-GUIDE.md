@@ -199,7 +199,7 @@ already run on 7890.
 
 ```bash
 af cache path                                   # what is where
-af cache set-path "D:/Workspace/afcache" --move # works across drives
+af cache set-path "/path/with/room" --move      # works across drives
 af cache gc                                     # sweep expired entries
 ```
 

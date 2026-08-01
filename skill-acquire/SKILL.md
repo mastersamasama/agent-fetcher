@@ -261,8 +261,10 @@ Settings live in `config.json` under the config directory (`af doctor` prints it
 every one has a working default. `docs/COMMANDS.md` in the CLI repo documents the file.
 **This is a human's decision, not yours** — surface the doctor row and let them choose.
 
-If `af` is not on PATH: it lives at `D:\programme\ai\agent-fetcher`, installed with
-`npm link` from there. Fallback: `node D:/programme/ai/agent-fetcher/dist/cli.js`.
+If `af` is not on PATH: it is installed with `npm link` from the CLI repo. **This file lives
+inside that repo** — the directory containing the `skill-acquire/` folder you are reading is
+the repo root, so the fallback is `node <repo-root>/dist/cli.js`. Running `npm link` there
+once puts `af` on PATH everywhere.
 
 **Two directories, and they move differently.**
 
