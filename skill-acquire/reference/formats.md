@@ -20,6 +20,10 @@ Same command — `af get <url>` — dispatches on the bytes, not the extension:
 | yaml / toml / ini / .txt / .log | Emitted verbatim inside a fenced block. Not reflowed: YAML is whitespace-significant, so prose-ifying it would change what it means. An OpenAPI spec or a CI config reads exactly as written. |
 | Video (~1750 sites) | Title, description, transcript with timestamps every ~30s, and threaded comments with like counts. |
 
+**Nothing to install for video.** af fetches yt-dlp itself the first time a video is read
+— pinned, once, and skipped entirely if an importable `yt_dlp` module is already there. A
+plain page fetch never triggers it.
+
 **Video is NOT YouTube-only.** af asks yt-dlp's own extractor table whether it knows the
 URL, so bilibili, vimeo, niconico, TED and the rest work with no configuration. An adaptor
 can override with `reads.media` when yt-dlp does not know a site, or when it does and you

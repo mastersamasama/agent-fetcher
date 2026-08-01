@@ -376,6 +376,9 @@ export async function runGet(url: string, flags: GetFlags, shared?: BrowserSessi
       // An explicit --deadline still wins, in both directions.
       deadlineMs: isMediaUrlFinal ? (flags.deadlineMs ?? MEDIA_DEADLINE_MS) : deadline,
       proxy: resolvedProxyForReader?.url ?? undefined,
+      // Where a reader may keep a tool af downloads for itself. Media is the only one that
+      // needs it today; it is on the shared context so the next one does not re-derive it.
+      cacheDir: cfg.cacheDir,
     };
     try {
       let outcome;

@@ -40,10 +40,25 @@ const REPO = 'https://github.com/MetaCubeX/mihomo/releases/download';
 const SUPPORTED = new Set(['darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64', 'windows-amd64', 'windows-arm64']);
 
 export interface AssetChoice {
-  /** `darwin-arm64` and friends — mihomo's own naming, not node's. */
+  /** `darwin-arm64` and friends — the tool's own naming, not node's. */
   slug: string;
   url: string;
-  archive: 'gz' | 'zip';
+  /** `raw` means the asset IS the executable, with no container around it. */
+  archive: 'gz' | 'zip' | 'raw';
+}
+
+/**
+ * A pinned tool af can fetch for itself.
+ *
+ * by design: DECLARATIVE. Each tool is a row, not a function — the download, verification,
+ * temp-write and rename are shared, so adding one is naming its assets rather than writing
+ * another copy of the logic that can drift from the first.
+ */
+export interface ToolSpec {
+  name: string;
+  version: string;
+  /** null when this platform has no published build, so it is reported and not guessed. */
+  asset(platform: NodeJS.Platform, arch: string): AssetChoice | null;
 }
 
 /**
@@ -76,8 +91,8 @@ export function chooseAsset(
  * saved as `mihomo.exe` fails at spawn time with an error about the *config*, which is a
  * long way from the actual cause.
  */
-export function extractBinary(archive: Buffer, kind: 'gz' | 'zip'): Buffer {
-  const bytes = kind === 'gz' ? Buffer.from(gunzipSync(archive)) : unzipSingle(archive);
+export function extractBinary(archive: Buffer, kind: 'gz' | 'zip' | 'raw'): Buffer {
+  const bytes = kind === 'raw' ? archive : kind === 'gz' ? Buffer.from(gunzipSync(archive)) : unzipSingle(archive);
   if (!looksExecutable(bytes)) {
     throw new Error(`the archive did not contain an executable (got ${bytes.length} bytes starting ${bytes.subarray(0, 4).toString('hex')})`);
   }
@@ -149,38 +164,154 @@ export async function ensureBinary(
     };
   }
 
-  say(`fetching mihomo ${version} for ${asset.slug} (~16 MB, once)`);
+  return fetchTo(target, asset, version, say, 'mihomo');
+}
+
+/**
+ * Download one asset and put it in place. Shared by every tool af fetches.
+ *
+ * by design: written to a temp name and renamed. A half-written executable already at the
+ * final path would be found by the next run's existence check and spawned.
+ */
+async function fetchTo(
+  target: string,
+  asset: AssetChoice,
+  version: string,
+  say: (m: string) => void,
+  toolName: string,
+): Promise<FetchOutcome> {
+  const fail = (error: string, bytes = 0, sha256: string | null = null): FetchOutcome => ({
+    ok: false,
+    path: target,
+    downloaded: false,
+    version,
+    bytes,
+    sha256,
+    error,
+  });
+
+  say(`fetching ${toolName} ${version} for ${asset.slug} (once)`);
   let archive: Buffer;
   try {
-    // Plain fetch on purpose: this is a release artefact from a known URL, not a page being
-    // read on the caller's behalf, so it wants neither the extraction pipeline nor a
-    // browser fingerprint.
+    // Plain fetch on purpose: a release artefact from a known URL, not a page being read on
+    // the caller's behalf, so it wants neither the extraction pipeline nor a fingerprint.
     const res = await fetch(asset.url, { redirect: 'follow' });
-    if (!res.ok) return { ok: false, path: target, downloaded: false, version, bytes: 0, sha256: null, error: `http_${res.status} from ${asset.url}` };
+    if (!res.ok) return fail(`http_${res.status} from ${asset.url}`);
     archive = Buffer.from(await res.arrayBuffer());
   } catch (e) {
-    return { ok: false, path: target, downloaded: false, version, bytes: 0, sha256: null, error: `download failed: ${String(e).slice(0, 160)}` };
+    return fail(`download failed: ${String(e).slice(0, 160)}`);
   }
 
   let bin: Buffer;
   try {
     bin = extractBinary(archive, asset.archive);
   } catch (e) {
-    return { ok: false, path: target, downloaded: false, version, bytes: 0, sha256: null, error: String(e).slice(0, 200) };
+    return fail(String(e).slice(0, 200));
   }
 
   const sha256 = createHash('sha256').update(bin).digest('hex');
   try {
     await mkdir(dirname(target), { recursive: true });
-    const tmp = join(dirname(target), `.mihomo-${process.pid}.part`);
+    const tmp = join(dirname(target), `.${toolName}-${process.pid}.part`);
     await writeFile(tmp, bin);
     // POSIX needs the execute bit; on Windows chmod is a no-op and is allowed to fail.
     await chmod(tmp, 0o755).catch(() => {});
     await rename(tmp, target);
   } catch (e) {
-    return { ok: false, path: target, downloaded: false, version, bytes: bin.length, sha256, error: `could not write ${target}: ${String(e).slice(0, 160)}` };
+    return fail(`could not write ${target}: ${String(e).slice(0, 160)}`, bin.length, sha256);
   }
 
-  say(`mihomo ${version} ready at ${target}`);
+  say(`${toolName} ${version} ready at ${target}`);
   return { ok: true, path: target, downloaded: true, version, bytes: bin.length, sha256, error: null };
+}
+
+/**
+ * yt-dlp, as a self-contained executable.
+ *
+ * by design: the STANDALONE build, not `pip install yt-dlp`. pip needs a Python that may
+ * not exist, and installing into the user's environment changes a machine af does not own.
+ * These assets embed their own interpreter, so "is Python available" stops being a question
+ * af has to answer.
+ *
+ * The macOS asset is universal2 — one file for both architectures, which is why `arm64` and
+ * `x64` map to the same name rather than a missing one.
+ */
+export const YTDLP_VERSION = '2026.07.04';
+
+export const YTDLP: ToolSpec = {
+  name: 'yt-dlp',
+  version: YTDLP_VERSION,
+  asset(platform, arch) {
+    const base = `https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}`;
+    const pick =
+      platform === 'win32' && arch === 'x64'
+        ? 'yt-dlp.exe'
+        : platform === 'win32' && arch === 'ia32'
+          ? 'yt-dlp_x86.exe'
+          : platform === 'darwin'
+            ? 'yt-dlp_macos'
+            : platform === 'linux' && arch === 'x64'
+              ? 'yt-dlp_linux'
+              : platform === 'linux' && arch === 'arm64'
+                ? 'yt-dlp_linux_aarch64'
+                : null;
+    if (!pick) return null;
+    // Published as bare executables, so there is nothing to decompress.
+    return { slug: pick, url: `${base}/${pick}`, archive: 'raw' };
+  },
+};
+
+/** mihomo as a spec, so both tools go through one path. */
+export const MIHOMO: ToolSpec = {
+  name: 'mihomo',
+  version: MIHOMO_VERSION,
+  asset: (platform, arch) => chooseAsset(platform, arch, MIHOMO_VERSION),
+};
+
+/**
+ * Where af keeps the tools it fetches for itself.
+ *
+ * by design: under the CACHE root, beside the kernel. They are reproducible downloads, so
+ * `af cache set-path --move` carries them and a wiped cache costs one refetch, not a
+ * reinstall.
+ */
+export function toolPath(cacheDir: string, tool: ToolSpec, platform: NodeJS.Platform = process.platform): string {
+  const exe = platform === 'win32' ? '.exe' : '';
+  return join(cacheDir, 'tools', `${tool.name}${exe}`);
+}
+
+/**
+ * Ensure a tool exists, fetching it once if not.
+ *
+ * by design: `PATH` wins. Someone who already has yt-dlp — a package manager, a pinned
+ * corporate build — should keep using theirs; af downloading a second copy behind their
+ * back would make its behaviour differ from the same command run by hand.
+ */
+export async function ensureTool(
+  cacheDir: string,
+  tool: ToolSpec,
+  opts: { onProgress?: (msg: string) => void; envOverride?: string | undefined } = {},
+): Promise<FetchOutcome> {
+  if (opts.envOverride) {
+    try {
+      await access(opts.envOverride);
+      return { ok: true, path: opts.envOverride, downloaded: false, version: 'external', bytes: 0, sha256: null, error: null };
+    } catch {
+      /* the override points nowhere; fall through and fetch af's own copy */
+    }
+  }
+  const target = toolPath(cacheDir, tool);
+  const asset = tool.asset(process.platform, process.arch);
+  if (!asset) {
+    return {
+      ok: false,
+      path: target,
+      downloaded: false,
+      version: tool.version,
+      bytes: 0,
+      sha256: null,
+      error: `no published ${tool.name} build for ${process.platform}/${process.arch}`,
+    };
+  }
+  return fetchTo(target, asset, tool.version, opts.onProgress ?? (() => {}), tool.name);
 }

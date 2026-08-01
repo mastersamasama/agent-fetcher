@@ -42,16 +42,19 @@ af doctor         # verify
 
 **Required:** Node 20+.
 
-**Optional, each unlocking one capability.** `af doctor` reports which are present and how
-to install the ones that are not.
+**Optional, each unlocking one capability.** `af doctor` reports which are present.
+
+Two of them af downloads for itself, once, the first time you use the feature that needs
+them — pinned to a known version, never during `npm install`, and never if you already have
+your own. Nothing below is a prerequisite for cloning and running.
 
 | Dependency | Unlocks | Install |
 |---|---|---|
 | Google Chrome | The browser stage, for client-rendered pages and `af login` | Usually already present |
-| `yt-dlp` | Video transcripts and comments (~1750 sites) | `pip install yt-dlp` |
+| `yt-dlp` | Video transcripts and comments (~1750 sites) | **af fetches it on first video read.** `pip install yt-dlp` if you prefer your own — an importable module always wins |
 | `curl_cffi` | Browser TLS impersonation for yt-dlp | `pip install curl_cffi` |
 | `camoufox` | The stealth stage, a different browser engine | `npx camoufox-js fetch` |
-| `mihomo` | Proxy subscriptions and per-site node testing | [Releases](https://github.com/MetaCubeX/mihomo/releases) → `af proxy status` says where to put it |
+| `mihomo` | Proxy subscriptions and per-site node testing | **af fetches it on first `af proxy use`.** Set `AF_MIHOMO_PATH` to point at your own |
 
 Nothing here needs an API key or a paid service. That is a constraint of the project, not
 an accident.

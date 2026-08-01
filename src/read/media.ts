@@ -42,6 +42,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { ytDlpRunner } from './capability.js';
 import type { ReadOutcome, ReaderContext } from './types.js';
 import { ReaderUnavailable } from './types.js';
 import { parseTrack } from './subtitles.js';
@@ -67,11 +68,17 @@ export interface MediaOptions {
   cookies?: Record<string, string>;
 }
 
-function runYtDlp(args: string[], timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
+function runYtDlp(
+  runner: { cmd: string; prefix: string[] },
+  args: string[],
+  timeoutMs: number,
+): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     // `python -m yt_dlp` rather than the `yt-dlp` script: on Windows the console script is
-    // frequently absent from PATH even when the package is installed.
-    const child = spawn('python', ['-m', 'yt_dlp', ...args], { windowsHide: true });
+    // frequently absent from PATH even when the package is installed. When no Python module
+    // is available, `runner` is af's own downloaded executable instead — resolved by the
+    // caller so the download happens on a media READ and never on a plain page fetch.
+    const child = spawn(runner.cmd, [...runner.prefix, ...args], { windowsHide: true });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => child.kill(), timeoutMs);
@@ -89,8 +96,13 @@ function runYtDlp(args: string[], timeoutMs: number): Promise<{ code: number; st
   });
 }
 
-export async function ytDlpAvailable(): Promise<string | null> {
-  const r = await runYtDlp(['--version'], 15000);
+export async function ytDlpAvailable(cacheDir: string): Promise<string | null> {
+  // Resolving the runner is what may download it, so this is only ever reached from a
+  // media read or an explicit capability question — never from a plain page fetch.
+  const runner = await ytDlpRunner(cacheDir, (m) => process.stderr.write(`af: ${m}
+`));
+  if (!runner) return null;
+  const r = await runYtDlp(runner, ['--version'], 15000);
   return r.code === 0 ? r.stdout.trim() : null;
 }
 
@@ -201,7 +213,7 @@ function cookieJar(cookies: Record<string, string>, host: string): string {
 export async function readMedia(ctx: ReaderContext, opts: MediaOptions = {}): Promise<ReadOutcome> {
   const langs = opts.langs ?? ['en'];
   const maxComments = opts.maxComments ?? 50;
-  const version = await ytDlpAvailable();
+  const version = await ytDlpAvailable(ctx.cacheDir ?? '');
 
   if (version) return readViaYtDlp(ctx, langs, maxComments, version, opts.cookies);
   return readViaCaptionExtractor(ctx, langs);
@@ -254,7 +266,15 @@ async function readViaYtDlp(
       ...(ctx.proxy ? ['--proxy', ctx.proxy] : []),
       ctx.sourceUrl,
     ];
-    const r = await runYtDlp(args, ctx.deadlineMs);
+    const runner = await ytDlpRunner(ctx.cacheDir ?? '', (m) => process.stderr.write(`af: ${m}
+`));
+    if (!runner) {
+      throw new ReaderUnavailable(
+        'yt-dlp',
+        'af could not find or fetch yt-dlp for this platform. Install it (pip install yt-dlp) or set AF_YTDLP_PATH.',
+      );
+    }
+    const r = await runYtDlp(runner, args, ctx.deadlineMs);
 
     const files = await readdir(dir).catch(() => [] as string[]);
     const infoFile = files.find((f) => f.endsWith('.info.json'));

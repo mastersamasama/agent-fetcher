@@ -17,7 +17,7 @@ import { buildConfig, AF_MIXED_PORT, AF_CONTROLLER_PORT, GROUP_NAME } from '../p
 import { sniff, isMediaUrl } from '../read/sniff.js';
 import { vttToMarkdown } from '../read/media.js';
 import { describeShape } from '../transform/structured.js';
-import { chooseAsset, extractBinary, MIHOMO_VERSION } from '../proxy/download.js';
+import { chooseAsset, extractBinary, MIHOMO_VERSION, YTDLP } from '../proxy/download.js';
 import { gzipSync } from 'node:zlib';
 
 // Shape taken verbatim from the measured subscription, with the credentials replaced.
@@ -496,5 +496,40 @@ describe('kernel binary acquisition', () => {
     expect(extractBinary(gzipSync(pe), 'gz').length).toBe(pe.length);
     const elf = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(8192)]);
     expect(extractBinary(gzipSync(elf), 'gz').length).toBe(elf.length);
+  });
+});
+
+describe('yt-dlp acquisition', () => {
+  it('maps every platform to a published standalone asset', () => {
+    expect(YTDLP.asset('win32', 'x64')?.slug).toBe('yt-dlp.exe');
+    expect(YTDLP.asset('linux', 'x64')?.slug).toBe('yt-dlp_linux');
+    expect(YTDLP.asset('linux', 'arm64')?.slug).toBe('yt-dlp_linux_aarch64');
+  });
+
+  it('uses the universal macOS build for both architectures', () => {
+    // The macOS asset is universal2 — one file, not one per arch, so arm64 must not be
+    // reported as unsupported.
+    expect(YTDLP.asset('darwin', 'arm64')?.slug).toBe('yt-dlp_macos');
+    expect(YTDLP.asset('darwin', 'x64')?.slug).toBe('yt-dlp_macos');
+  });
+
+  it('treats the asset as the executable, with nothing to decompress', () => {
+    expect(YTDLP.asset('linux', 'x64')?.archive).toBe('raw');
+  });
+
+  it('reports an unsupported platform rather than guessing', () => {
+    expect(YTDLP.asset('freebsd' as NodeJS.Platform, 'x64')).toBeNull();
+  });
+
+  it('pins a version instead of tracking latest', () => {
+    // yt-dlp changes extractor behaviour constantly; an unpinned fetch would change what
+    // af can read with no local edit to explain it.
+    expect(YTDLP.asset('win32', 'x64')?.url).toContain(YTDLP.version);
+    expect(YTDLP.version).toMatch(/^\d{4}\.\d{2}\.\d{2}$/);
+  });
+
+  it('passes a raw asset through untouched', () => {
+    const pe = Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(8192)]);
+    expect(extractBinary(pe, 'raw').equals(pe)).toBe(true);
   });
 });
