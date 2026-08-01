@@ -9,3 +9,4 @@ spike/package.json
 # Eval outputs and loop bookkeeping: session artefacts, not source.
 skill-acquire-workspace/
 .kiro/kb/audit-trail/
+.claude/kirokb-loops/

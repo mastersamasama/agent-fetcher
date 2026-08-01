@@ -33,7 +33,7 @@ Plain extraction throws away things you need and does not tell you it did.
 ## Install
 
 ```bash
-git clone <this repo> && cd agent-fetcher
+git clone https://github.com/mastersamasama/agent-fetcher && cd agent-fetcher
 npm install
 npm run build
 npm link          # puts `af` on PATH
@@ -41,6 +41,18 @@ af doctor         # verify
 ```
 
 **Required:** Node 20+.
+
+> **Platform support, stated honestly.** The code branches for Windows, macOS and Linux
+> throughout — config locations, Chrome discovery, process termination, binary names — and
+> the tools af downloads for itself resolve to a published build on all six
+> platform/architecture combinations. **But every test run behind this project so far has
+> been on Windows.** The macOS and Linux paths are written and typechecked, not exercised.
+> If you run it on either, `af doctor` is the fastest way to find out what this sentence is
+> hiding, and a bug report is welcome.
+>
+> One known difference rather than an unknown: stored logins are encrypted with DPAPI on
+> Windows and protected by file permissions alone elsewhere. `af sessions ls` reports which,
+> so it is never implied.
 
 **Optional, each unlocking one capability.** `af doctor` reports which are present.
 

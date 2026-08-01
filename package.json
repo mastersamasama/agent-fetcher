@@ -2,22 +2,37 @@
   "name": "agent-fetcher",
   "version": "0.0.1",
   "description": "AI-first data acquisition orchestrator: image-aware extraction, deterministic contract",
-  "private": true,
+  "license": "MIT",
+  "author": "mastersamasama",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mastersamasama/agent-fetcher.git"
+  },
+  "homepage": "https://github.com/mastersamasama/agent-fetcher#readme",
+  "bugs": {
+    "url": "https://github.com/mastersamasama/agent-fetcher/issues"
+  },
   "type": "module",
   "bin": {
     "af": "./dist/cli.js"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "skill-acquire",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "af": "node dist/cli.js"
+    "af": "node dist/cli.js",
+    "prepublishOnly": "npm run build && npm test"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
@@ -40,6 +55,6 @@
     "typescript": "^5.7.0",
     "vitest": "^2.1.0"
   },
-  "license": "MIT",
-  "author": "mastersamasama"
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
 }
