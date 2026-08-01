@@ -19,6 +19,13 @@ import type { RawResult } from './merge.js';
  * still reporting — the whole point of the multi-channel design.
  */
 export function pluck(root: unknown, path: string): unknown {
+  // by design: `.` (and the empty string) mean THE ROOT ITSELF. A REST endpoint whose
+  // response is bare `[{...},{...}]` is a common shape — lobste.rs, most GitHub list
+  // endpoints — and with `itemsPath` required and every documented form assuming a named
+  // key, there was previously NO value an author could write for it. The recovery the
+  // troubleshooting guide offers ("read the real shape") does not help when the shape is
+  // inexpressible.
+  if (path === '' || path === '.') return root;
   let cur: unknown = root;
   for (const seg of path.split('.')) {
     if (cur === null || cur === undefined) return undefined;
@@ -58,14 +65,28 @@ export function fillTemplate(
    */
   encode = false,
 ): string {
-  return template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, key: string) => {
-    const v = row[key];
+  // by design: DOTTED paths are accepted, the same as `itemsPath`. A JSON API nests
+  // routinely — Stack Exchange puts the author at `owner.display_name` — and having one
+  // field in the same document accept `data.rows` while another silently refuses
+  // `owner.display_name` is the kind of inconsistency an author can only discover by
+  // shipping a snippet that reads `by {owner.display_name}` to a reader.
+  return template.replace(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/g, (whole, key: string) => {
+    const v = key.includes('.') ? pluck(row, key) : row[key];
     if (v === null || v === undefined) return whole;
+    // A nested object interpolated whole would render as [object Object]; leaving the
+    // placeholder visible says "you pointed at a branch, not a leaf".
+    if (typeof v === 'object') return whole;
     const s = String(v);
     if (encode) {
-      // encodeURIComponent would also escape `/`, which breaks the common case of a
-      // template interpolating an `owner/repo` path segment. Only characters that are
-      // illegal in a path are escaped.
+      // by design: a value that is ALREADY an absolute URL passes through untouched. Many
+      // APIs return the canonical link as a field — Stack Exchange's `link`, most feeds'
+      // `url` — and `urlTemplate: "{link}"` is the natural way to use it. Escaping such a
+      // value corrupts it: `?tab=votes` becomes `%3Ftab=votes`, so the row arrives as a URL
+      // that looks right and fetches the wrong thing.
+      if (/^https?:\/\//i.test(s)) return s;
+      // Otherwise this is a path or query FRAGMENT being placed inside a larger URL, where
+      // the delimiters must be escaped or they restructure it. `/` survives, because the
+      // common case is interpolating an `owner/repo` path segment.
       return s.replace(/[\s?#[\]{}|\\^"'<>`%]/g, (c) => encodeURIComponent(c));
     }
     // Display values are stripped of markup. Search APIs routinely return the query
@@ -94,6 +115,21 @@ function stripTags(s: string): string {
     .trim();
 }
 
+/**
+ * The API's own explanation of a failure, under whichever key it chose.
+ *
+ * by design: `error` is read as well as `message`. Only `message` was, so a site that
+ * reports failures under `error` — lobste.rs, most Rails APIs — had its explanation
+ * dropped and the caller was told the adaptor was misconfigured instead.
+ */
+function siteErrorText(parsed: unknown): string | null {
+  for (const key of ['error', 'message', 'error_message', 'errorMessage', 'detail']) {
+    const v = pluck(parsed, key);
+    if (typeof v === 'string' && v.trim().length > 0) return stripTags(v).slice(0, 160);
+  }
+  return null;
+}
+
 /** Compact rendering used when the channel declares no snippetTemplate. */
 function defaultSnippet(row: Record<string, unknown>, used: Set<string>): string {
   const parts: string[] = [];
@@ -106,8 +142,9 @@ function defaultSnippet(row: Record<string, unknown>, used: Set<string>): string
   return parts.join(' ');
 }
 
+/** Must match fillTemplate's placeholder grammar, dots included, or `used` under-counts. */
 function fieldsIn(template: string): string[] {
-  return [...template.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]!);
+  return [...template.matchAll(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/g)].map((m) => m[1]!);
 }
 
 export interface JsonApiOutcome {
@@ -143,6 +180,7 @@ export async function jsonApiSearch(
     ...(cookies && Object.keys(cookies).length ? { cookies } : {}),
   });
   const body = r.rawHtml ?? '';
+  const status = r.statusCode ?? 0;
 
   if (!body) {
     return { status: 'failed', results: [], error: r.error ?? `http_${r.statusCode ?? 0}_no_body`, requestedUrl: url };
@@ -176,19 +214,41 @@ export async function jsonApiSearch(
       requestedUrl: url,
     };
   } else {
+    // by design: the HTTP STATUS is consulted before the itemsPath is blamed. Measured on
+    // lobste.rs, which answers `{"error":"400 Unpermitted query or form parameter"}` when a
+    // query string carries a parameter it does not accept: af reported `itemsPath_missing`,
+    // sending the author to re-read a path that was never wrong while discarding the one
+    // sentence — the site's own — that said exactly what to fix. A non-2xx is never an
+    // itemsPath problem.
+    const said = siteErrorText(parsed);
+    if (status < 200 || status >= 300) {
+      return {
+        status: 'failed',
+        results: [],
+        error: `http_${status}${said ? `: ${said}` : ''} — requested ${url}`,
+        requestedUrl: url,
+      };
+    }
     // An error payload can arrive with a 2xx, and an API that answers 500 carrying a 404
     // message means "this endpoint does not exist" — measured on api.ossinsight.io. Neither
     // is an empty result set, and calling them empty would tell a caller the thing they
     // asked about does not exist.
     const code = pluck(parsed, 'code');
-    const message = pluck(parsed, 'message');
-    const failed = (typeof code === 'number' && code !== 0) || (code === undefined && typeof message === 'string' && message.length > 0);
-    if (failed && typeof message === 'string' && message.length > 0) {
-      return { status: 'failed', results: [], error: `api_message:${message.slice(0, 120)}`, requestedUrl: url };
+    const failed = (typeof code === 'number' && code !== 0) || (code === undefined && said !== null);
+    if (failed && said !== null) {
+      return { status: 'failed', results: [], error: `api_message:${said} — requested ${url}`, requestedUrl: url };
     }
   }
   if (!Array.isArray(rows)) {
-    return { status: 'failed', results: [], error: `itemsPath_missing:${ch.itemsPath}`, requestedUrl: url };
+    // The URL travels WITH the error. Both the authoring guide and the troubleshooting index
+    // open by telling the author to dump "the url from the failure detail"; that instruction
+    // was unfollowable, because no failure detail carried one.
+    return {
+      status: 'failed',
+      results: [],
+      error: `itemsPath_missing:${ch.itemsPath} — requested ${url}`,
+      requestedUrl: url,
+    };
   }
   if (rows.length === 0) return { status: 'empty', results: [], error: null, requestedUrl: url };
 

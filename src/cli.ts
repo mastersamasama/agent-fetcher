@@ -2,14 +2,16 @@
 /**
  * af — AI-first data acquisition orchestrator.
  *
- * Only commands with acceptance criteria behind them are exposed. Flags that were
- * specified but never defined (notably `--raw`) are deliberately absent rather
- * than shipped with guessed semantics — an undefined output mode in a tool whose
- * whole value is its output contract is worse than a missing feature.
+ * Only commands with acceptance criteria behind them are exposed. A flag ships when its
+ * semantics are pinned, not when someone asks for it — an undefined output mode in a tool
+ * whose whole value is its output contract is worse than a missing feature. `--raw` was
+ * withheld on that rule for a long time and now ships, because adaptor authoring defined
+ * exactly what it must mean: the served body, after every transport guarantee, printed
+ * verbatim so a CSS selector or an embedded search key can be found at all.
  */
 import { runGetBatch, type GetFlags } from './cli/get.js';
 import { runSearch, type SearchFlags } from './cli/search.js';
-import { runAdaptorLs, runAdaptorTest, runAdaptorAdd, runAdaptorRm } from './cli/adaptor.js';
+import { runAdaptorLs, runAdaptorTest, runAdaptorAdd, runAdaptorRm, runAdaptorGet } from './cli/adaptor.js';
 import { runLogin, runSessionsLs, runSessionsRm } from './cli/login.js';
 import { runDoctor } from './cli/doctor.js';
 import { runCache, runCacheSetPath } from './cli/cache.js';
@@ -33,6 +35,7 @@ Usage:
   af sessions ls [--json] | rm <id>
   af adaptor ls [--json|--markdown]
   af adaptor add [<file.json>] [--json]   (or pipe the adaptor JSON on stdin)
+  af adaptor get <@label> [--json]        (the re-addable definition; edit and pipe back to add)
   af adaptor rm <@label> [--json]
   af adaptor test <@label> [query] [--json]
   af cache path | set-path <dir> [--move] | gc
@@ -62,6 +65,9 @@ af get options:
   --ignore-robots        explicit override; recorded in provenance
   --stage auto|http|browser|stealth   ceiling on the transport axis
   --allow-challenge      permit the stealth stage; a human authorisation, never inferred
+  --raw                  print the served body verbatim, no extraction. For writing
+                         adaptor selectors and finding a site's own search backend;
+                         robots, proxy and rate limits still apply
 
 af search options:
   --source @label        repeatable; omit for a general web search
@@ -175,12 +181,17 @@ async function main(argv: string[]): Promise<number> {
       const file = rest[1] && !rest[1].startsWith('--') ? rest[1] : null;
       return runAdaptorAdd(file, asJson);
     }
+    if (sub === 'get') {
+      const label = rest[1];
+      if (!label) return fail('adaptor get requires a <@label>');
+      return runAdaptorGet(label, asJson);
+    }
     if (sub === 'rm') {
       const label = rest[1];
       if (!label) return fail('adaptor rm requires a <@label>');
       return runAdaptorRm(label, asJson);
     }
-    return fail('adaptor takes: ls | add | rm | test');
+    return fail('adaptor takes: ls | get | add | rm | test');
   }
 
   if (cmd === 'cache') {
@@ -237,12 +248,15 @@ async function main(argv: string[]): Promise<number> {
     const urls = rest.filter((a, i) => !a.startsWith('--') && !valueFlags.has(rest[i - 1] ?? ''));
     if (urls.length === 0) return fail('get requires at least one <url>');
 
-    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, jsonl: false, linkLimit: 40, stage: 'auto', allowChallenge: false };
+    const flags: GetFlags = { json: false, full: false, images: 'caption', cache: 'use', ignoreRobots: false, jsonl: false, linkLimit: 40, stage: 'auto', allowChallenge: false, raw: false };
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       switch (a) {
         case '--json':
           flags.json = true;
+          break;
+        case '--raw':
+          flags.raw = true;
           break;
         case '--full':
           flags.full = true;
@@ -336,6 +350,24 @@ async function main(argv: string[]): Promise<number> {
  * transport lives in a child process (see transport/worker.ts) precisely so the parent
  * never touches it, and the child owns its own cleanup.
  */
+/**
+ * A consumer that closes the pipe early is normal, not an error.
+ *
+ * `af adaptor ls | head -1` makes head exit after one line, and the next write to a closed
+ * pipe raises EPIPE on the stdout socket. Nothing was listening for it, so node printed an
+ * unhandled-'error' stack trace over stderr and exited non-zero — observed from `runCache`.
+ * Piping into `head`, `grep -m1` or a reader that stops early is something both humans and
+ * agents do constantly, and a stack trace there looks like af crashed when it did exactly
+ * what was asked. The write genuinely cannot complete, so there is nothing to recover: stop
+ * writing and leave quietly.
+ */
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (e: NodeJS.ErrnoException) => {
+    if (e.code === 'EPIPE') process.exit(0);
+    throw e;
+  });
+}
+
 async function shutdown(code: number): Promise<never> {
   await new Promise<void>((resolve) => {
     if (process.stdout.write('')) resolve();

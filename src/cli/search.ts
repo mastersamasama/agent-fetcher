@@ -325,7 +325,9 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
                 `No adaptor registered for ${label}, and it is not a hostname.`,
                 { known: registry.all().map((x) => x.label) },
                 {
-                  human: 'Run: af adaptor ls — or pass a hostname, which needs no registration.',
+                  // `@name` is PowerShell splatting; the shell eats the label before af
+                  // sees it, and the query lands where the label should be.
+                  human: `Run: af adaptor ls — or pass a hostname, which needs no registration.${label.startsWith('@') ? '' : ' If you are on PowerShell, quote the label: an unquoted @label is consumed by splatting.'}`,
                   agent:
                     'The label is neither a registered adaptor nor a hostname. evidence.known lists the registered labels; alternatively pass a bare hostname such as example.com and an implicit site:-scoped source is used.',
                 },
@@ -390,6 +392,18 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
     return EXIT.DEPENDENCY_DOWN;
   }
 
+  // by design: EMPTY-BECAUSE-BLOCKED and EMPTY-BECAUSE-NOTHING-MATCHED get different exit
+  // codes. This file's own contract says the exit code is the primary signal for an agent
+  // caller and the body is secondary — but a keyless engine that rate-limited *this machine*
+  // produced `ok: true`, exit 0 and `merged: []`, which reads as "the web has nothing on
+  // this" and sends the caller off to rewrite a query that was never the problem. Measured:
+  // one channel, `status: degraded, error: throttled_or_empty`, exit 0.
+  //
+  // A genuinely empty result from a channel that RAN stays exit 0 — "nothing matched" is a
+  // real answer, and degrading it would teach callers to ignore code 19.
+  const ranCleanly = out.channels.some((c) => c.status === 'ok');
+  const unverified = out.merged.length === 0 && out.channels.length > 0 && !ranCleanly;
+
   const nonce = newNonce();
   if (flags.json) {
     process.stdout.write(
@@ -412,13 +426,16 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
             untrusted: { title: m.title, snippet: m.snippet },
           })),
           note: out.note,
+          // Named so a caller never has to re-derive it from the channel list: false means
+          // no channel completed, so the empty result set says nothing about the query.
+          verified: !unverified,
         },
         null,
         2,
       ) + '\n',
     );
-    // Zero results is a successful search that found nothing.
-    return EXIT.OK;
+    // Zero results from a channel that ran is a successful search that found nothing.
+    return unverified ? EXIT.SOFT_DEGRADED : EXIT.OK;
   }
 
   const lines: string[] = [
@@ -428,6 +445,7 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
     `query: ${JSON.stringify(query)}`,
     `content_nonce: "${nonce}"`,
     `result_count: ${out.merged.length}`,
+    `verified: ${!unverified}`,
     ...out.channels.map(
       (c) => `channel_${c.declarationIndex}: "${c.name} status=${c.status} n=${c.result_count}${c.error ? ` error=${c.error}` : ''}"`,
     ),
@@ -445,5 +463,10 @@ export async function runSearch(query: string, flags: SearchFlags): Promise<numb
     '',
   ];
   process.stdout.write(lines.filter((l) => l !== undefined).join('\n'));
-  return EXIT.OK;
+  if (unverified) {
+    process.stderr.write(
+      'af: no channel completed — the empty result set does not mean nothing matched. Retry, or use --hybrid.\n',
+    );
+  }
+  return unverified ? EXIT.SOFT_DEGRADED : EXIT.OK;
 }

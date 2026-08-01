@@ -22,6 +22,43 @@ import { generalSearch } from './search.js';
 import { EXIT, afError } from '../contract/errors.js';
 import { loadConfig } from '../config.js';
 
+/**
+ * Extra guidance when a label lookup fails on an argument that does not look like a label.
+ *
+ * WHY: on PowerShell — the default shell on Windows, where this project is developed —
+ * `@name` is SPLATTING syntax. `af adaptor test @hn "rust"` therefore arrives as
+ * `['adaptor','test','rust']`: the label is silently consumed by the shell and the query
+ * lands in its place, so af answered `No adaptor registered for rust.` The command looked
+ * like it had been typed correctly and the diagnosis pointed at the wrong thing entirely.
+ * af cannot see what the shell ate, but it can recognise that what it received is not
+ * label-shaped and say so.
+ */
+function labelHint(label: string): string {
+  if (label.startsWith('@')) return '';
+  return ' If you are on PowerShell, quote the label — an unquoted @label is consumed by splatting before af sees it.';
+}
+
+/**
+ * What `af adaptor ls` must say about sources it does NOT list.
+ *
+ * WHY: the listing was read as the catalogue of everything af can reach, and it is not.
+ * bilibili appears because someone wrote it an adaptor; YouTube does not, because video is
+ * recognised per-URL from yt-dlp's extractor table rather than from an adaptor. So the two
+ * most obvious video sources looked like one was supported and the other was not, and an
+ * agent choosing a source would have concluded af cannot read YouTube at all. A catalogue
+ * that silently omits a whole capability is worse than no catalogue.
+ */
+const UNLISTED_CAPABILITIES = [
+  'Not everything af can reach is listed above.',
+  '',
+  '- **Any host** works without an adaptor: an implicit one is generated whose only channel is `site:`.',
+  '- **Video and audio pages** are read as transcript + comments with no adaptor at all — recognised',
+  '  per URL from yt-dlp\'s extractor table (~1750 sites, including YouTube, bilibili, Vimeo, Twitch,',
+  '  TED, niconico). Just `af get <url>`. An adaptor only adds SEARCH over a site; reading is separate.',
+  '- Registering an adaptor is therefore about two things the table shows: a better search channel',
+  '  than `site:`, and a `description` telling a reader when to prefer this source.',
+].join('\n');
+
 export async function runAdaptorLs(asJson: boolean, asMarkdown: boolean): Promise<number> {
   const { registry, problems } = await buildRegistry();
   const rows = registry.all().map((a) => ({
@@ -73,9 +110,7 @@ export async function runAdaptorLs(asJson: boolean, asMarkdown: boolean): Promis
           `${r.channels.map((c) => c.kind).join(' \u2192 ')} |\n`,
       );
     }
-    process.stdout.write(
-      '\nAny host without an adaptor still works: an implicit adaptor is generated whose only channel is `site:`.\n',
-    );
+    process.stdout.write('\n' + UNLISTED_CAPABILITIES + '\n');
     return EXIT.OK;
   }
   for (const r of rows) {
@@ -84,6 +119,8 @@ export async function runAdaptorLs(asJson: boolean, asMarkdown: boolean): Promis
     for (const c of r.channels) process.stdout.write(`  - ${c.kind.padEnd(14)} ${c.name}\n`);
   }
   for (const pr of problems) process.stdout.write(`PROBLEM  ${pr.file}: ${pr.reason}\n`);
+  // Plain output gets the same caveat: the omission misleads identically in both forms.
+  process.stdout.write('\n' + UNLISTED_CAPABILITIES.replace(/\*\*/g, '').replace(/`/g, '') + '\n');
   return EXIT.OK;
 }
 
@@ -132,6 +169,28 @@ export async function runAdaptorAdd(file: string | null, asJson: boolean): Promi
     });
   }
 
+  // by design: a REPLACE that would drop every authored channel is refused. Measured on a
+  // first-time author following the documented "re-add it with a description" recipe: they
+  // fed back a document whose channels were in a shape `add` does not read, and the write
+  // succeeded — reporting `ok: true, replaced_existing: true, channels: 0` while deleting the
+  // json_api channel they had just got working. Losing work must never be a silent success,
+  // and a first add with no channels stays legal because that genuinely means "site: only".
+  const { registry: before } = await buildRegistry();
+  const prior = before.all().find((x) => x.id === a.id);
+  const priorChannels = (prior?.search ?? []).length;
+  const newChannels = (a.search ?? []).length;
+  if (prior && priorChannels > 0 && newChannels === 0) {
+    return emitConfigError(
+      `Refusing to replace ${a.label}: the stored adaptor has ${priorChannels} channel(s) and the new one has none.`,
+      { id: a.id, stored_channels: priorChannels, submitted_channels: 0 },
+      {
+        human: `Run \`af adaptor get ${a.label}\` to get the stored definition, edit that, and add it back.`,
+        agent:
+          'Nothing was written. The submitted document has no `search` array. `af adaptor get <label>` emits the stored definition in the exact shape `af adaptor add` accepts; `af adaptor ls --json` does NOT (it wraps channels in {name,kind,definition} for display).',
+      },
+    );
+  }
+
   const { path, overwrote } = await saveUserAdaptor(a);
   const body = {
     ok: true,
@@ -150,12 +209,56 @@ export async function runAdaptorAdd(file: string | null, asJson: boolean): Promi
   return EXIT.OK;
 }
 
+/**
+ * Emit one adaptor in the exact shape `af adaptor add` accepts.
+ *
+ * WHY THIS EXISTS: `af adaptor ls --json` is a DISPLAY view — it wraps each channel as
+ * `{name, kind, definition}` and omits `schemaVersion`, because it also has to show the
+ * generated channel names and which file a problem came from. Feeding it back to `add`
+ * therefore produces an adaptor with zero channels. That is not hypothetical: the documented
+ * "re-add it with a description" edit is exactly the flow that hits it. One command that
+ * round-trips is the fix; making `ls` round-trip would mean giving up the display fields.
+ */
+export async function runAdaptorGet(label: string, asJson: boolean): Promise<number> {
+  const { registry } = await buildRegistry();
+  const a = registry.byLabel(label) ?? registry.all().find((x) => x.id === label.replace(/^@/, ''));
+  if (!a) {
+    return emitConfigError(`No adaptor registered for ${label}.`, { known: registry.all().map((x) => x.label) }, {
+      human: `Run: af adaptor ls.${labelHint(label)}`,
+      agent: 'Nothing was emitted; evidence.known lists the registered labels.',
+    });
+  }
+  // Rebuilt field by field rather than dumped, so internal bookkeeping (`source`) cannot
+  // leak into a document meant to be handed back to `add`.
+  const doc: Record<string, unknown> = {
+    schemaVersion: 1,
+    id: a.id,
+    label: a.label,
+    ...(a.description ? { description: a.description } : {}),
+    hosts: a.hosts,
+    ...(a.reads ? { reads: a.reads } : {}),
+    ...(a.search ? { search: a.search } : {}),
+    ...(a.transform ? { transform: a.transform } : {}),
+    ...(a.acquire ? { acquire: a.acquire } : {}),
+  };
+  const text = JSON.stringify(doc, null, 2);
+  if (asJson) {
+    process.stdout.write(text + '\n');
+    return EXIT.OK;
+  }
+  process.stdout.write(text + '\n');
+  process.stderr.write(
+    `\n# ${a.label} (${a.source ?? 'builtin'}). Edit the JSON above and pipe it back:\n#   af adaptor get ${a.label} > a.json && af adaptor add a.json\n`,
+  );
+  return EXIT.OK;
+}
+
 export async function runAdaptorRm(label: string, asJson: boolean): Promise<number> {
   const { registry } = await buildRegistry();
   const a = registry.byLabel(label);
   if (!a) {
     return emitConfigError(`No adaptor registered for ${label}.`, { known: registry.all().map((x) => x.label) }, {
-      human: 'Run: af adaptor ls',
+      human: `Run: af adaptor ls.${labelHint(label)}`,
       agent: 'Nothing was removed; evidence.known lists the registered labels.',
     });
   }
@@ -194,6 +297,48 @@ async function readStdin(): Promise<string> {
   return text;
 }
 
+export interface ChannelCheck {
+  channel: string;
+  kind: string;
+  ok: boolean;
+  detail: string;
+  sample: string | null;
+}
+
+/**
+ * Turn per-channel results into the verdict.
+ *
+ * Extracted and exported because this judgement has been wrong twice, in opposite
+ * directions, and both times it was invisible until someone authored an adaptor against a
+ * hostile site. Pure function, so the two failure modes below are now regression tests.
+ *
+ * by design: an ENVIRONMENTAL failure does not fail the adaptor. A keyless engine
+ * rate-limiting this machine, or a SearXNG channel with no instance configured, says
+ * nothing about whether the author wrote the channel correctly — and failing on it would
+ * teach people to ignore this command's exit code.
+ */
+export function classifyChecks(
+  checks: ChannelCheck[],
+  schemaErrors: string[],
+): { broken: ChannelCheck[]; blocked: ChannelCheck[]; verified: boolean; ok: boolean } {
+  const environmental = (detail: string): boolean =>
+    /throttled_or_empty|searxng not configured|risk_control_voucher|requires_session|robots_disallowed|http_429|http_403|http_5\d\d/i.test(
+      detail,
+    );
+  const broken = checks.filter((c) => !c.ok && !environmental(c.detail));
+  const blocked = checks.filter((c) => !c.ok && environmental(c.detail));
+  // WHY NOT `checks.some(ok)`, which is what this was: every adaptor is advised to carry a
+  // trailing `site_fallback`, and that channel answers for almost any host. So "at least one
+  // channel worked" reported SUCCESS for an adaptor whose real channel was broken.
+  //
+  // WHY `verified` IS SEPARATE: "nothing is broken" and "something was proven to work" are
+  // different claims, and an adaptor whose only channel was rate-limited satisfies the first
+  // without the second. Collapsing them made this command print "Not an adaptor fault" and
+  // exit 3 in the same breath, sending the author to hunt a bug in an adaptor it called fine.
+  const verified = checks.some((c) => c.ok);
+  return { broken, blocked, verified, ok: schemaErrors.length === 0 && broken.length === 0 && verified };
+}
+
 export async function runAdaptorTest(label: string, query: string, asJson: boolean): Promise<number> {
   const cfg = await loadConfig();
   const { registry } = await buildRegistry();
@@ -202,8 +347,8 @@ export async function runAdaptorTest(label: string, query: string, asJson: boole
     process.stdout.write(
       JSON.stringify(
         afError('CONFIG_ERROR', `No adaptor registered for ${label}.`, { known: registry.all().map((x) => x.label) }, {
-          human: 'Run: af adaptor ls',
-          agent: 'The label is not registered; evidence.known lists the available ones.',
+          human: `Run: af adaptor ls.${labelHint(label)}`,
+          agent: `The label is not registered; evidence.known lists the available ones.${labelHint(label)}`,
         }),
         null,
         2,
@@ -214,7 +359,7 @@ export async function runAdaptorTest(label: string, query: string, asJson: boole
 
   const schemaErrors = AdaptorRegistry.validate(a);
   const channels = a.search ?? [{ kind: 'site_fallback' as const }];
-  const checks: Array<{ channel: string; kind: string; ok: boolean; detail: string; sample: string | null }> = [];
+  const checks: ChannelCheck[] = [];
 
   for (const [i, ch] of channels.entries()) {
     const name = channelName(a.id, ch, i);
@@ -304,10 +449,28 @@ export async function runAdaptorTest(label: string, query: string, asJson: boole
     }
   }
 
-  const ok = schemaErrors.length === 0 && checks.some((c) => c.ok);
+  const { broken, blocked, verified, ok } = classifyChecks(checks, schemaErrors);
   if (asJson) {
     process.stdout.write(
-      JSON.stringify({ ok, contract_version: 1, adaptor: a.label, schema_errors: schemaErrors, checks }, null, 2) + '\n',
+      JSON.stringify(
+        {
+          ok,
+          contract_version: 1,
+          adaptor: a.label,
+          schema_errors: schemaErrors,
+          checks,
+          // Named separately so a caller never has to re-derive the distinction that
+          // decides whether to edit the adaptor or wait.
+          // Whether ANY channel was actually exercised. `ok: false` with an empty
+          // `broken_channels` means "unverified", not "broken", and the two need
+          // opposite next actions: retry later versus edit the file.
+          verified,
+          broken_channels: broken.map((c) => c.channel),
+          blocked_by_environment: blocked.map((c) => ({ channel: c.channel, detail: c.detail })),
+        },
+        null,
+        2,
+      ) + '\n',
     );
   } else {
     if (schemaErrors.length) {
@@ -319,7 +482,27 @@ export async function runAdaptorTest(label: string, query: string, asJson: boole
       if (c.sample) process.stdout.write(`         e.g. ${c.sample}\n`);
     }
   }
+  if (!asJson) {
+    if (broken.length > 0) {
+      process.stdout.write(`\nFAILED: ${broken.length} channel(s) the adaptor itself got wrong — fix these.\n`);
+    }
+    if (blocked.length > 0) {
+      process.stdout.write(
+        `NOTE: ${blocked.length} channel(s) blocked by the environment (rate limit, missing session, no SearXNG). Not an adaptor fault.\n`,
+      );
+    }
+    if (!verified && broken.length === 0 && schemaErrors.length === 0) {
+      process.stdout.write(
+        `\nUNVERIFIED (exit ${EXIT.SOFT_DEGRADED}): nothing is wrong with the adaptor, but no channel was exercised, so it has not been shown to work. Retry when the environment clears.\n`,
+      );
+    }
+    if (ok) process.stdout.write('\nPASS: every channel the adaptor controls is working.\n');
+  }
+
   // by design: a failing adaptor is a usage/config problem for its author, so it
   // exits non-zero — this command is meant to be usable as a pre-commit check.
-  return ok ? EXIT.OK : EXIT.CONFIG_ERROR;
+  // SOFT_DEGRADED separates "wait" from "edit": CONFIG_ERROR means the author must change
+  // the file, and telling them that when the site was merely throttling wastes the edit.
+  if (schemaErrors.length > 0 || broken.length > 0) return EXIT.CONFIG_ERROR;
+  return verified ? EXIT.OK : EXIT.SOFT_DEGRADED;
 }

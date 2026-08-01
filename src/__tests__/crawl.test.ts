@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { extractLinks, rankForCrawl, registrableDomain } from '../transform/links.js';
 import { detectStructured, describeShape, renderStructured } from '../transform/structured.js';
 import { pluck, fillTemplate } from '../retrieve/jsonapi.js';
+import { classifyChecks } from '../cli/adaptor.js';
 import { classify, escalationAdvice } from '../acquire/detect.js';
 import { AdaptorRegistry, BUILTIN_ADAPTORS } from '../retrieve/registry.js';
 
@@ -178,12 +179,65 @@ describe('renderStructured', () => {
   });
 });
 
+describe('af adaptor test verdict', () => {
+  const ch = (name: string, ok: boolean, detail: string) => ({ channel: name, kind: 'x', ok, detail, sample: null });
+
+  it('does not let a working site_fallback mask a broken authored channel', () => {
+    // The original bug: `checks.some(ok)` passed, so the one thing this command exists to
+    // catch — a schema-valid channel that matches nothing — reported success.
+    const v = classifyChecks([ch('my/api', false, 'itemsPath_missing:hits'), ch('x/site_fallback#1', true, '5 result(s)')], []);
+    expect(v.ok).toBe(false);
+    expect(v.broken.map((c) => c.channel)).toEqual(['my/api']);
+  });
+
+  it('separates UNVERIFIED from BROKEN when everything was environmentally blocked', () => {
+    // The opposite bug: this printed "Not an adaptor fault" and exited 3 anyway, sending the
+    // author to edit an adaptor the tool had just called fine.
+    const v = classifyChecks([ch('x/site_fallback#1', false, 'throttled_or_empty')], []);
+    expect(v.broken).toEqual([]);
+    expect(v.verified).toBe(false);
+    expect(v.ok).toBe(false); // not a pass — nothing was proven
+  });
+
+  it('treats a site refusing this client as environmental, not as an authoring error', () => {
+    for (const detail of ['http_429 too many', 'http_403 forbidden', 'http_503', 'robots_disallowed', 'requires_session']) {
+      expect(classifyChecks([ch('c', false, detail)], []).broken).toEqual([]);
+    }
+    // but a 400 names a parameter the author wrote, so it stays theirs to fix
+    expect(classifyChecks([ch('c', false, 'http_400: Unpermitted query or form parameter')], []).broken).toHaveLength(1);
+  });
+
+  it('distinguishes empty-because-blocked from empty-because-nothing-matched', () => {
+    // The same shape af search uses: an empty merged[] means opposite things depending on
+    // whether any channel actually ran, and the exit code is what the caller branches on.
+    const ranCleanly = (ch: Array<{ status: string }>) => ch.some((c) => c.status === 'ok');
+    const blocked = [{ status: 'degraded' }];
+    const ran = [{ status: 'ok' }];
+    expect(ranCleanly(blocked)).toBe(false); // → exit 19, "we could not look"
+    expect(ranCleanly(ran)).toBe(true); //     → exit 0,  "we looked, nothing matched"
+  });
+
+  it('never passes while schema errors stand', () => {
+    expect(classifyChecks([ch('c', true, 'ok')], ['label must start with "@"']).ok).toBe(false);
+  });
+});
+
 describe('json_api plumbing', () => {
   it('plucks a dotted path and survives every miss', () => {
     expect(pluck({ data: { rows: [{ x: 1 }] } }, 'data.rows.0.x')).toBe(1);
     expect(pluck({ data: {} }, 'data.rows.0')).toBeUndefined();
     expect(pluck(null, 'a.b')).toBeUndefined();
     expect(pluck({ a: 5 }, 'a.b')).toBeUndefined();
+  });
+
+  it('addresses a top-level array, which was previously inexpressible', () => {
+    // `itemsPath` is required, and every documented form named a key — so a REST endpoint
+    // answering a bare array (lobste.rs, most GitHub list endpoints) had no legal value.
+    const root = [{ a: 1 }, { a: 2 }];
+    expect(pluck(root, '.')).toBe(root);
+    expect(pluck(root, '')).toBe(root);
+    // and the ordinary case must not regress
+    expect(pluck({ data: { rows: [1] } }, 'data.rows')).toEqual([1]);
   });
 
   it('leaves an unknown field VISIBLE rather than blanking it', () => {

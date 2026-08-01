@@ -62,6 +62,8 @@ export interface Provenance {
     pool_size: number;
   };
   cache: { hit: boolean; cached_at: string | null; age_seconds: number | null };
+  /** The upstream HTTP status. Null only when no request was made (a reader-only path). */
+  http_status?: number | null;
   robots: { decision: 'allow' | 'deny' | 'unknown' | 'not_checked'; source: string | null };
   extractor: string;
   extractor_selection_reason: string;
@@ -172,6 +174,7 @@ export function renderMarkdown(res: AfSuccess): string {
     `extractor_selection_reason: ${yamlScalar(p.extractor_selection_reason)}`,
     `proxy_mode: ${yamlScalar(p.proxy.mode)}`,
     `cache_hit: ${yamlScalar(p.cache.hit)}`,
+    `http_status: ${yamlScalar(p.http_status ?? null)}`,
     `robots: ${yamlScalar(p.robots.decision)}`,
     `charset: ${yamlScalar(p.charset)}`,
     `charset_source: ${yamlScalar(p.charset_source)}`,
