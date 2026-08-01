@@ -17,6 +17,21 @@ af get <url> --proxy http://127.0.0.1:7897
 af proxy status | af proxy stop
 ```
 
+**Nothing to install.** af runs its own proxy kernel and downloads it on first use — one
+~16 MB fetch, pinned to a known version, then never again. It listens on a port of its own,
+so it never disturbs a clash client the user already runs.
+
+Two things worth telling the user rather than discovering for them:
+
+- **A subscription may be time-limited.** Some providers issue a link that only serves the
+  config for a few minutes after the user enables it in their web panel; outside that window
+  it returns a short notice instead of nodes, and `af proxy sub add` reports 0 nodes. That is
+  the provider, not af.
+- **A system-wide proxy client changes what node selection means.** If one is running with
+  fake-ip or TUN, af's traffic can leave through *its* exit rather than the node af selected
+  — measured: two nodes in different countries egressing from the same address. If exit
+  selection appears to do nothing, that is the first thing to check.
+
 Reachability is **per target**. Measured on 56 real nodes: 54 reached one test endpoint, 52
 reached google.com, 50 reached tech.meituan.com — three different sets. So test against the
 site you actually want, not a generic health check.

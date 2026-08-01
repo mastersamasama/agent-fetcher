@@ -10,6 +10,7 @@
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EXIT, afError } from '../contract/errors.js';
+import { ensureBinary } from '../proxy/download.js';
 import { loadConfig } from '../config.js';
 import { transportFetch } from '../transport/client.js';
 import {
@@ -187,18 +188,29 @@ async function allNodes(cacheDir: string): Promise<{ nodes: ProxyNode[]; problem
 async function ensureRunning(cacheDir: string): Promise<{ controller: Controller; nodes: ProxyNode[] } | number> {
   const paths = mihomoPaths(cacheDir);
   if (!(await binaryPresent(cacheDir))) {
-    process.stdout.write(
-      JSON.stringify(
-        afError('TIER_UNAVAILABLE', 'mihomo is not installed.', { expected_at: paths.binary }, {
-          human: `Download the mihomo binary for your platform from https://github.com/MetaCubeX/mihomo/releases and put it at ${paths.binary} (or set AF_MIHOMO_PATH).`,
-          agent:
-            'af manages its OWN mihomo instance on a separate port, so this does not conflict with any client the user already runs. Report the path and stop; this needs a human to download a binary.',
-        }),
-        null,
-        2,
-      ) + '\n',
-    );
-    return EXIT.TIER_UNAVAILABLE;
+    // by design: fetched HERE, not in a postinstall script. Someone who never touches
+    // `af proxy` should not pay 16 MB for a kernel they will not run, and a network fetch
+    // during `npm install` fails in exactly the environments least able to explain why.
+    const got = await ensureBinary(paths.binary, { onProgress: (m) => process.stderr.write(`af: ${m}\n`) });
+    if (!got.ok) {
+      process.stdout.write(
+        JSON.stringify(
+          afError(
+            'TIER_UNAVAILABLE',
+            'The proxy kernel could not be obtained.',
+            { expected_at: paths.binary, version: got.version, detail: got.error },
+            {
+              human: `af tried to download mihomo ${got.version} and could not (${got.error}). Fetch it from https://github.com/MetaCubeX/mihomo/releases, put the executable at ${paths.binary}, or set AF_MIHOMO_PATH.`,
+              agent:
+                'af downloads this itself on first use; evidence.detail says why that failed. af manages its OWN instance on a separate port, so it never conflicts with a client the user already runs.',
+            },
+          ),
+          null,
+          2,
+        ) + '\n',
+      );
+      return EXIT.TIER_UNAVAILABLE;
+    }
   }
 
   const { nodes, problems } = await allNodes(cacheDir);

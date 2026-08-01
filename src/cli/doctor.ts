@@ -116,7 +116,7 @@ export async function runDoctor(asJson: boolean): Promise<number> {
     remediation: proxyUp
       ? null
       : cfg.proxy.mode === 'auto'
-        ? 'Nothing is listening, so af connects directly. Start clash/mihomo with a mixed port to route through it, or set AF_PROXY_MODE=off to silence this check.'
+        ? 'Nothing is listening, so af connects directly. This is the normal state and blocks nothing. To route through a proxy: add a subscription with `af proxy sub add <url>` and run `af proxy use` — af downloads its own kernel on first use, so there is nothing to install. Set AF_PROXY_MODE=off to silence this check.'
         : `proxy.mode is ${cfg.proxy.mode}, so this port would not be used even if it were open.`,
   });
 

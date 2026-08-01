@@ -17,6 +17,8 @@ import { buildConfig, AF_MIXED_PORT, AF_CONTROLLER_PORT, GROUP_NAME } from '../p
 import { sniff, isMediaUrl } from '../read/sniff.js';
 import { vttToMarkdown } from '../read/media.js';
 import { describeShape } from '../transform/structured.js';
+import { chooseAsset, extractBinary, MIHOMO_VERSION } from '../proxy/download.js';
+import { gzipSync } from 'node:zlib';
 
 // Shape taken verbatim from the measured subscription, with the credentials replaced.
 const SS = `ss://${Buffer.from('aes-128-gcm:secretpassword').toString('base64')}@node.example.test:9527/?plugin=simple-obfs%3Bobfs%3Dhttp%3Bobfs-host%3Dcdn.example.com#%F0%9F%87%AD%F0%9F%87%B0%20Hong%20Kong`;
@@ -451,5 +453,48 @@ describe('json_api envelope handling', () => {
     // Otherwise `&lt;script&gt;` would be unescaped into a live tag.
     const { fillTemplate } = await import('../retrieve/jsonapi.js');
     expect(fillTemplate('{t}', { t: '&lt;script&gt;alert(1)&lt;/script&gt;' })).toBe('<script>alert(1)</script>');
+  });
+});
+
+describe('kernel binary acquisition', () => {
+  it('translates node platform names to the ones the release uses', () => {
+    // node says x64 where Go says amd64; picking the wrong asset downloads 17 MB that
+    // will not execute, and the failure surfaces far from its cause.
+    expect(chooseAsset('win32', 'x64')?.slug).toBe('windows-amd64');
+    expect(chooseAsset('darwin', 'arm64')?.slug).toBe('darwin-arm64');
+    expect(chooseAsset('linux', 'x64')?.slug).toBe('linux-amd64');
+  });
+
+  it('picks the archive format each platform actually publishes', () => {
+    expect(chooseAsset('win32', 'x64')?.archive).toBe('zip');
+    expect(chooseAsset('linux', 'arm64')?.archive).toBe('gz');
+  });
+
+  it('reports an unsupported platform instead of guessing a url', () => {
+    // A guessed URL 404s, and a 404 body written as the binary fails later with an error
+    // about the config — a long way from the real cause.
+    expect(chooseAsset('freebsd' as NodeJS.Platform, 'x64')).toBeNull();
+    expect(chooseAsset('linux', 'ia32')).toBeNull();
+  });
+
+  it('pins the version rather than tracking latest', () => {
+    // A kernel that changes underneath a user changes how their traffic routes, with no
+    // local edit to explain it.
+    expect(chooseAsset('linux', 'x64')?.url).toContain(MIHOMO_VERSION);
+    expect(MIHOMO_VERSION).toMatch(/^v\d+\.\d+\.\d+$/);
+  });
+
+  it('refuses an archive whose contents are not an executable', () => {
+    // GitHub answers a wrong URL with an HTML error page; saved as mihomo.exe it would
+    // fail at spawn time with a misleading message.
+    const html = Buffer.from('<!doctype html><title>404</title>'.repeat(200));
+    expect(() => extractBinary(gzipSync(html), 'gz')).toThrow(/did not contain an executable/);
+  });
+
+  it('accepts a real executable signature', () => {
+    const pe = Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(8192)]);
+    expect(extractBinary(gzipSync(pe), 'gz').length).toBe(pe.length);
+    const elf = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(8192)]);
+    expect(extractBinary(gzipSync(elf), 'gz').length).toBe(elf.length);
   });
 });
