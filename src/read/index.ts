@@ -25,10 +25,34 @@ export const BINARY_FORMATS: ReaderFormat[] = ['pdf', 'docx', 'xlsx', 'pptx', 'e
  * test is deliberately generous: a false positive costs the upstream HTML extraction (which
  * `readHtml` does not need), while a false negative corrupts the document.
  */
+/** The fence label, so a reader (human or model) knows what syntax it is looking at. */
+function syntaxHint(url: string, contentType?: string | null): string {
+  const ct = (contentType ?? '').toLowerCase();
+  if (ct.includes('yaml')) return 'yaml';
+  if (ct.includes('toml')) return 'toml';
+  if (ct.includes('markdown')) return 'markdown';
+  try {
+    const m = /\.(ya?ml|toml|ini|md|markdown|txt|log|conf|cfg)(?:$|[?#])/.exec(new URL(url).pathname.toLowerCase());
+    if (m) {
+      const ext = m[1]!;
+      if (ext === 'yml') return 'yaml';
+      if (ext === 'markdown') return 'md';
+      if (ext === 'txt' || ext === 'log' || ext === 'conf' || ext === 'cfg') return '';
+      return ext;
+    }
+  } catch {
+    /* fall through to the unlabelled fence */
+  }
+  return '';
+}
+
 export function needsBinaryFetch(url: string): boolean {
   try {
     const p = new URL(url).pathname.toLowerCase();
     if (/\.(pdf|docx|xlsx|xlsm|pptx|epub|csv|tsv|xml|odt|ods|odp)(?:$|[?#])/.test(p)) return true;
+    // Plain, non-prose text. Routed here so it reaches the text reader rather than the HTML
+    // pipeline, which finds no article in a YAML file and then blames client-side rendering.
+    if (/\.(ya?ml|toml|ini|log|conf|cfg)(?:$|[?#])/.test(p)) return true;
     // Legacy OLE2 formats: routed here so the reader can REFUSE them by name rather than
     // letting the HTML path silently produce nonsense from a binary.
     if (/\.(doc|xls|ppt)(?:$|[?#])/.test(p)) return true;
@@ -76,6 +100,10 @@ export async function read(bytes: Uint8Array, ctx: ReaderContext, contentType?: 
     case 'media': {
       const { readMedia } = await import('./media.js');
       return readMedia(ctx);
+    }
+    case 'text': {
+      const { readText } = await import('./structured-docs.js');
+      return readText(Buffer.from(bytes), ctx, syntaxHint(ctx.sourceUrl, contentType));
     }
     default: {
       // A legacy OLE2 file reaches here as `html` (it matches no signature), and letting it
