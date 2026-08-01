@@ -114,7 +114,7 @@ Register a site as a named, searchable source.
 | `transform.contentSelector` | no | Preferred, not mandatory: falls back to automatic extraction and records the fallback |
 | `acquire.rps` / `maxConcurrency` / `searchRps` | no | Politeness |
 
-Channel kinds and their fields: **[adaptor recipes](../skill-acquire/reference/adaptor-recipes.md)**.
+Channel kinds and their fields: **[adaptor authoring](../skill-acquire/reference/adaptor-authoring.md) · failures: [troubleshooting](../skill-acquire/reference/adaptor-troubleshooting.md)**.
 
 ---
 

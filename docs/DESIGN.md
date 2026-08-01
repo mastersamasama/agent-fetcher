@@ -67,7 +67,7 @@
 
 **OCR 刻意不做**（使用者決定）：文字層是空的就明確回報並給出頁面圖片，而不是產出看起來合理但錯的 OCR 文字。
 
-**agent skill 已建立並實跑驗證**：`~/.claude/skills/acquire/`（SKILL.md + reference/adaptor-recipes.md）。
+**agent skill 已建立並實跑驗證**：`~/.claude/skills/acquire/`（SKILL.md + reference/{adaptor-authoring,adaptor-troubleshooting}.md）。
 自動觸發、自動路由 —— 路由鍵是**agent 手上有什麼**（URL / 問題 / 具名站點 / 非零 exit code），
 不是使用者選命令。`spike/verify-skill-claims.mjs` 把 skill 宣稱的每個命令實跑一次：**11/11 通過**。
 會騙人的 skill 比沒有更糟，因為 agent 會照做而查不出為什麼結果不合理。

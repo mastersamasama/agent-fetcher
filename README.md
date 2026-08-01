@@ -63,7 +63,8 @@ an accident.
 | **[User guide](docs/USER-GUIDE.md)** | Task-oriented: how to do the thing you came here to do |
 | **[Command reference](docs/COMMANDS.md)** | Every command, flag, exit code and output field |
 | **[Agent skill](skill-acquire/SKILL.md)** | What an AI agent reads; routing rules and the untrusted-content contract |
-| **[Adaptor recipes](skill-acquire/reference/adaptor-recipes.md)** | Registering a site as a named, searchable source |
+| **[Adaptor authoring](skill-acquire/reference/adaptor-authoring.md)** | Registering a site as a named, searchable source |
+| **[Adaptor troubleshooting](skill-acquire/reference/adaptor-troubleshooting.md)** | Every measured failure, indexed on the exact error string |
 | **[Design](docs/DESIGN.md)** | Why it is built this way, with the measurements behind each decision |
 
 ## What it does
