@@ -26,6 +26,7 @@ import {
   mihomoPaths,
   binaryPresent,
   ensureSecret,
+  readSecret,
   buildConfig,
   start,
   controllerUp,
@@ -187,9 +188,30 @@ async function allNodes(cacheDir: string): Promise<{ nodes: ProxyNode[]; problem
 
 async function ensureRunning(cacheDir: string): Promise<{ controller: Controller; nodes: ProxyNode[] } | number> {
   const paths = mihomoPaths(cacheDir);
+
+  // by design: NODES ARE RESOLVED FIRST, before the kernel is fetched. Measured on a fresh
+  // profile with no subscription: af downloaded 47 MB and then reported "no proxy nodes are
+  // available" — it paid for a kernel it had already established it had nothing to run
+  // through. Cheap question first.
+  const { nodes, problems } = await allNodes(cacheDir);
+  if (nodes.length === 0) {
+    process.stdout.write(
+      JSON.stringify(
+        afError('CONFIG_ERROR', 'No proxy nodes are available.', { problems }, {
+          human: 'Add a subscription: af proxy sub add <url>',
+          agent:
+            'No subscription is stored, or every stored one failed to yield nodes. evidence.problems says which. Nothing was downloaded: af fetches the proxy kernel only once there is something to route through it.',
+        }),
+        null,
+        2,
+      ) + '\n',
+    );
+    return EXIT.CONFIG_ERROR;
+  }
+
   if (!(await binaryPresent(cacheDir))) {
     // by design: fetched HERE, not in a postinstall script. Someone who never touches
-    // `af proxy` should not pay 16 MB for a kernel they will not run, and a network fetch
+    // `af proxy` should not pay 47 MB for a kernel they will not run, and a network fetch
     // during `npm install` fails in exactly the environments least able to explain why.
     const got = await ensureBinary(paths.binary, { onProgress: (m) => process.stderr.write(`af: ${m}\n`) });
     if (!got.ok) {
@@ -211,21 +233,6 @@ async function ensureRunning(cacheDir: string): Promise<{ controller: Controller
       );
       return EXIT.TIER_UNAVAILABLE;
     }
-  }
-
-  const { nodes, problems } = await allNodes(cacheDir);
-  if (nodes.length === 0) {
-    process.stdout.write(
-      JSON.stringify(
-        afError('CONFIG_ERROR', 'No proxy nodes are available.', { problems }, {
-          human: 'Add a subscription: af proxy sub add <url>',
-          agent: 'No subscription is stored, or every stored one failed to yield nodes. evidence.problems says which.',
-        }),
-        null,
-        2,
-      ) + '\n',
-    );
-    return EXIT.CONFIG_ERROR;
   }
 
   const secret = await ensureSecret(paths);
@@ -362,10 +369,15 @@ export async function runProxyStatus(asJson: boolean): Promise<number> {
   const subs = await storeFor(cfg.cacheDir).list();
   let current: string | null = null;
   if (up) {
-    try {
-      current = await selected({ base: `http://127.0.0.1:${AF_CONTROLLER_PORT}`, secret: await ensureSecret(paths) });
-    } catch {
-      /* running but not ours, or not ready */
+    // Read, never create: a status query must not leave state behind, and a secret we just
+    // invented could not authenticate to an instance that is already running anyway.
+    const secret = await readSecret(paths);
+    if (secret) {
+      try {
+        current = await selected({ base: `http://127.0.0.1:${AF_CONTROLLER_PORT}`, secret });
+      } catch {
+        /* running but not ours, or not ready */
+      }
     }
   }
   return emit(

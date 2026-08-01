@@ -77,6 +77,23 @@ export async function binaryPresent(cacheDir: string): Promise<boolean> {
  * inspect traffic; an unauthenticated one bound even to loopback is reachable by every
  * process on the machine, including a browser page via a plain form POST.
  */
+/**
+ * The stored secret, or null.
+ *
+ * by design: READ-ONLY. `af proxy status` used `ensureSecret`, which meant a status query
+ * created state — and pointlessly: a freshly generated secret cannot authenticate to a
+ * controller that is already running with a different one, so the request failed anyway and
+ * the error was swallowed. Absent secret now means "not ours", which is the truth.
+ */
+export async function readSecret(paths: MihomoPaths): Promise<string | null> {
+  try {
+    const s = (await readFile(paths.secretPath, 'utf8')).trim();
+    return s || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function ensureSecret(paths: MihomoPaths): Promise<string> {
   try {
     const s = (await readFile(paths.secretPath, 'utf8')).trim();
