@@ -3,6 +3,12 @@
 Task-oriented. Find what you are trying to do; the exhaustive flag list is in the
 [command reference](COMMANDS.md).
 
+> **If you use af through an agent, you probably do not need this document.** Install the
+> skill ([README](../README.md#install-the-skill-the-usual-way)) and ask for what you want —
+> the agent picks the command, reads the exit code, and tells you when something needs a
+> human. This guide is for driving the CLI yourself: scripting it, debugging a route the
+> agent took, or working out what is possible before you ask for it.
+
 ---
 
 ## Read a page and keep its figures

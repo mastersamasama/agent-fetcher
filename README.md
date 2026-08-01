@@ -1,12 +1,50 @@
 # af — AI-first data acquisition
 
-A local CLI for getting web data into a form an agent can actually use. It is what you
-reach for instead of `curl` when the thing you need is the *content*: an article with its
-figures intact, a PDF's diagrams next to their captions, a spreadsheet as a table, a video's
-transcript, or an answer to "which pages exist for this question".
+Getting web data into a form an agent can actually use: an article with its figures intact,
+a PDF's diagrams next to their captions, a spreadsheet as a table, a video's transcript, or
+an answer to "which pages exist for this question".
 
-Every command writes one payload to **stdout**, diagnostics to **stderr**, and returns an
-exit code you can branch on.
+**Most people should install the skill and never type a command.** The CLI underneath is
+what the agent drives, and it is documented in full for when you want to drive it yourself.
+
+## Install the skill (the usual way)
+
+Build the CLI once, then point your agent's skills directory at the bundled skill:
+
+```bash
+git clone https://github.com/mastersamasama/agent-fetcher && cd agent-fetcher
+npm install && npm run build && npm link      # `af` on PATH
+```
+
+```bash
+# macOS / Linux
+ln -s "$PWD/skill-acquire" ~/.claude/skills/acquire
+```
+
+```powershell
+# Windows (junction — no admin rights needed, unlike a symlink)
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skills\acquire" `
+         -Target "$PWD\skill-acquire"
+```
+
+A link rather than a copy, so `git pull` updates the skill too. If you would rather not
+link, copy `skill-acquire/` to that path instead and re-copy when you update.
+
+### Then just ask
+
+The skill triggers on the intent, not on a command name. You never choose a subcommand and
+never name the tool:
+
+> *"What does this paper actually say — and what do the figures show?"*
+> *"Find me what practitioners think about X, not the vendor pages."*
+> *"Why can't you read that page?"*
+> *"Make dev.to searchable so you can look things up there directly."*
+> *"Summarise this video for me."*
+
+The agent picks the route, reads the exit code when something fails, and tells you what
+needs a human — a login, a robots decision, a rate limit that will pass.
+
+## Or drive it yourself
 
 ```bash
 af get https://example.com/article          # article as markdown, figures kept
@@ -15,6 +53,10 @@ af get https://www.youtube.com/watch?v=...  # transcript with timestamps + threa
 af search "kdd cup 2020 debiasing"          # find pages; no API key, no external service
 af doctor                                   # what is installed, what is missing, how to fix
 ```
+
+Every command writes one payload to **stdout**, diagnostics to **stderr**, and returns an
+exit code you can branch on. [docs/USER-GUIDE.md](docs/USER-GUIDE.md) is task-oriented;
+[docs/COMMANDS.md](docs/COMMANDS.md) is the full reference.
 
 ## Why it exists
 
@@ -30,17 +72,12 @@ Plain extraction throws away things you need and does not tell you it did.
 - **Documents are not web pages.** A PDF put through an HTML pipeline yields nothing, and
   escalating to a browser to try again spends 40+ seconds to obtain the same nothing.
 
-## Install
+## Dependencies
 
-```bash
-git clone https://github.com/mastersamasama/agent-fetcher && cd agent-fetcher
-npm install
-npm run build
-npm link          # puts `af` on PATH
-af doctor         # verify
-```
+Run `af doctor` after installing; it reports what is present and what each missing piece
+would unlock.
 
-**Required:** Node 20+.
+**Required:** Node 20+. Nothing else.
 
 > **Platform support, stated honestly.** The code branches for Windows, macOS and Linux
 > throughout — config locations, Chrome discovery, process termination, binary names — and
