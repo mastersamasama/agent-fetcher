@@ -63,25 +63,70 @@ export const STABLE_POLLS = 2;
 const CLEARANCE_COOKIES = /^(cf_clearance|_abck|bm_sz|incap_ses_|visid_incap_|reese84|datadome)/i;
 
 /**
- * Cookie names that mean "this browser is now someone".
+ * THE signal: a new cookie the page's own JavaScript cannot read.
  *
- * by design: a hint, not the test. The real signal below is that a BATCH of new cookies
- * appeared and then stopped changing, which works on sites nobody put in this list — a
- * name list alone would be a per-site table, which is the thing this file exists to avoid.
- * These names just let the common cases finish a poll or two sooner.
+ * WHY httpOnly IS THE RIGHT TEST, and it was found by looking at real data. A bilibili
+ * session captured after 43 seconds held twelve cookies — buvid3, b_nut, _uuid, buvid_fp,
+ * bili_ticket, b_lsid, sid and friends — and EVERY ONE of them was `httpOnly=false`. They
+ * are tracking and preference cookies, which have to be JS-readable to do their job. A
+ * login credential is the opposite: servers set session cookies httpOnly precisely so a
+ * script cannot steal them.
+ *
+ * So "a new httpOnly cookie appeared" separates the two classes without naming a single
+ * site, which is what a per-site table could never do.
  */
-const IDENTITY_COOKIES =
-  /^(SESSDATA|bili_jct|DedeUserID|LOGIN_INFO|SAPISID|__Secure-\d*PSID|SID|sessionid|session_id|auth_token|li_at|remember_\w+|_session|access_token)/i;
+function isCredentialShaped(c: { name: string; httpOnly?: boolean }): boolean {
+  return c.httpOnly === true || IDENTITY_COOKIE_NAMES.test(c.name);
+}
 
 /**
- * How many NEW cookies constitute "they signed in".
+ * Known credential cookie names — a supplement to the httpOnly test, never a substitute.
  *
- * by design: a batch, not one. Ordinary browsing sets a cookie or two — analytics, a
- * consent banner, a theme preference — and treating any single new cookie as a login would
- * close the window while the person was still on the form. A real sign-in writes several at
- * once, because a session needs an id, a CSRF token and usually a user id.
+ * by design: CASE-SENSITIVE, and that is not a detail. The previous version carried `SID`
+ * with an `/i` flag, which matched bilibili's anonymous `sid` and reported a signed-in
+ * session 43 seconds into a login that never completed. The stored session then failed with
+ * `账号未登录` somewhere else entirely, which is the expensive kind of wrong.
+ *
+ * by design: no bare `SID`, `sid` or `session`. Anything short enough to collide with an
+ * ordinary cookie name is not evidence of anything.
  */
-const IDENTITY_COOKIE_BATCH = 3;
+const IDENTITY_COOKIE_NAMES =
+  /^(SESSDATA|bili_jct|DedeUserID|LOGIN_INFO|SAPISID|__Secure-\d*PSID|sessionid|auth_token|li_at|access_token)$/;
+
+/**
+ * How many new CREDENTIAL-SHAPED cookies constitute "they signed in".
+ *
+ * by design: ONE is enough now, because the test is no longer "some cookies appeared" but
+ * "a cookie the page cannot read appeared". A site does not hand out httpOnly cookies for
+ * a theme preference. The earlier count-based threshold was working around a signal that
+ * could not tell credentials from tracking; with a signal that can, counting adds nothing
+ * and only delays a real login.
+ */
+const IDENTITY_COOKIE_BATCH = 1;
+
+/**
+ * How long the page is left alone before the cookie baseline is taken.
+ *
+ * WHY: measured on bilibili — the baseline was captured the instant `goto` resolved, and
+ * the site then wrote `buvid3`, `b_nut` and `_uuid` asynchronously a second later. Three
+ * new cookies, threshold met, window closed after TWO SECONDS while the person was still
+ * looking at a QR code. The stored session came back `"code":-101,"账号未登录"`.
+ *
+ * Letting the page finish setting its own anonymous cookies puts them in the baseline,
+ * where they belong.
+ */
+const BASELINE_SETTLE_MS = 3000;
+
+/**
+ * Nothing counts as a completed sign-in before this.
+ *
+ * by design: a floor on TIME, which is the one thing no page-load noise can fake. Scanning
+ * a QR code, typing a password or approving a 2FA prompt all take longer than this; nothing
+ * a site does to itself on load does. It costs a fast login a few seconds of waiting and
+ * removes an entire class of false positive — a trade worth making, because the false
+ * positive silently stores an anonymous session that then fails much later, somewhere else.
+ */
+const MIN_SIGNIN_MS = 8000;
 
 export type GateKind = 'auth' | 'challenge';
 
@@ -104,15 +149,28 @@ export interface HandoffOutcome {
 /**
  * What `waitForGate` is waiting for.
  *
- * `clear_gate` — something is blocking the page and the person is removing it.
- * `establish_session` — nothing is blocking the page and the person is signing in anyway.
+ * `clear_gate` — a gate is standing and only its removal counts. Used by the acquisition
+ *   ladder, where the question really is "is the page readable yet".
+ * `establish_session` — used by `af login`, where the question is "did a person finish".
+ *   It watches for a gate clearing AND for a credential cookie appearing, and takes
+ *   whichever happens first.
  *
- * WHY THE SECOND MODE EXISTS: the first was the only one, and it is wrong for the most
- * common reason anyone runs `af login`. bilibili and YouTube both serve their pages happily
- * to anonymous callers and gate only the good parts — bilibili's subtitles show 登入可享,
- * YouTube starts demanding an account after roughly ten requests. On those sites there is
- * no gate to clear, so `clear_gate` returned `no_gate_present` immediately and saved a
- * handful of anonymous cookies while the person was still typing their password.
+ * WHY `establish_session` WATCHES BOTH, which cost two failed logins to learn. The first
+ * version picked one signal by classifying the page up front: a gate meant "wait for it to
+ * clear", no gate meant "wait for cookies". Both halves of that guess are wrong.
+ *
+ *   Guessing "no gate" on a site that has one: bilibili and YouTube serve their pages to
+ *   anonymous callers and gate only the good parts, so the old code returned
+ *   `no_gate_present` instantly and stored anonymous cookies while the person was still
+ *   looking at a QR code.
+ *
+ *   Guessing "gate" on a site whose gate never clears: bilibili's home page carries a login
+ *   modal in its DOM permanently. Classified as a gate, the wait sat for the full 900
+ *   seconds — through a login that HAD completed and written SESSDATA — because it was
+ *   watching the wrong thing and the thing it watched could never change.
+ *
+ * A person clearing a login wall also receives credential cookies, so the two signals are
+ * not alternatives and choosing between them was never necessary.
  */
 export type WaitMode = 'clear_gate' | 'establish_session';
 
@@ -176,7 +234,8 @@ export async function waitForGate(
   }
 
   if (mode === 'establish_session') {
-    return waitForSignIn(ctx, page, before, { timeoutMs: opts.timeoutMs, onProgress: opts.onProgress }, started);
+    // The gate, if any, is passed through so this can watch BOTH signals — see WaitMode.
+    return waitForSignIn(ctx, page, gate, { timeoutMs: opts.timeoutMs, onProgress: opts.onProgress }, started);
   }
 
   let closed = false;
@@ -235,7 +294,7 @@ export async function waitForGate(
 async function waitForSignIn(
   ctx: BrowserContext,
   page: Page,
-  before: Set<string>,
+  gate: GateKind | null,
   opts: { timeoutMs: number; onProgress?: (msg: string) => void },
   started: number,
 ): Promise<HandoffOutcome> {
@@ -244,32 +303,48 @@ async function waitForSignIn(
   ctx.once('close', () => (closed = true));
   page.once('close', () => (closed = true));
 
+  // The baseline is taken LATE, after the page has finished writing its own anonymous
+  // cookies — see BASELINE_SETTLE_MS for the two-second false positive this removes.
+  await new Promise((r) => setTimeout(r, BASELINE_SETTLE_MS));
+  if (closed) {
+    return { gate: null, cleared: false, reason: 'window_closed', elapsedMs: Date.now() - started, polls };
+  }
+  const before = await cookieNamesOf(ctx);
+  opts.onProgress?.(`ready — sign in when you like (${before.size} anonymous cookies ignored)`);
+
   let sawBatch = false;
   let stable = 0;
+  let gateClean = 0;
   let lastCount = before.size;
 
   while (Date.now() - started < opts.timeoutMs) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     if (closed) {
-      // An explicit "I am done" — and unlike the gate case this is a SUCCESS, because the
-      // person closing the window after signing in is the normal way this ends.
-      return { gate: null, cleared: sawBatch, reason: 'window_closed', elapsedMs: Date.now() - started, polls };
+      // An explicit "I am done", and a SUCCESS if anything was seen — closing the window
+      // after signing in is the normal way a person ends this.
+      return { gate, cleared: sawBatch, reason: 'window_closed', elapsedMs: Date.now() - started, polls };
     }
     polls += 1;
 
-    const now = await cookieNamesOf(ctx);
-    const fresh = [...now].filter((n) => !before.has(n));
-    const identityHit = fresh.some((n) => IDENTITY_COOKIES.test(n));
+    const all = await ctx.cookies().catch(() => []);
+    const now = new Set(all.map((c) => c.name));
+    // Only cookies the page's own scripts cannot read count. See isCredentialShaped.
+    const freshCredentials = all.filter((c) => !before.has(c.name) && isCredentialShaped(c));
+    // The time floor still applies. It is the one thing no page-load artefact can fake, and
+    // it costs a real login a few seconds against removing a whole class of false positive.
+    const longEnough = Date.now() - started >= MIN_SIGNIN_MS;
 
-    if (!sawBatch && (fresh.length >= IDENTITY_COOKIE_BATCH || identityHit)) {
+    if (!sawBatch && longEnough && freshCredentials.length >= IDENTITY_COOKIE_BATCH) {
       sawBatch = true;
-      opts.onProgress?.(`signed in (${fresh.length} new cookies) — waiting for the session to settle`);
+      opts.onProgress?.(
+        `signed in (${freshCredentials.length} credential cookie(s): ${freshCredentials.map((c) => c.name).join(', ')}) — letting the session settle`,
+      );
     }
     if (sawBatch) {
       if (now.size === lastCount) {
         stable += 1;
         if (stable >= STABLE_POLLS) {
-          return { gate: null, cleared: true, reason: 'identity_cookies', elapsedMs: Date.now() - started, polls };
+          return { gate, cleared: true, reason: 'identity_cookies', elapsedMs: Date.now() - started, polls };
         }
       } else {
         stable = 0;
@@ -277,14 +352,29 @@ async function waitForSignIn(
     }
     lastCount = now.size;
 
-    if (polls % 25 === 0) {
+    // The OTHER signal, watched in parallel rather than instead: a gate that was standing
+    // when this began and is now gone means the person got through it, whatever cookies
+    // that did or did not involve.
+    if (gate && longEnough) {
+      const live = await classifyLive(page).catch(() => null);
+      if (live && gateOf(live) === null) {
+        gateClean += 1;
+        if (gateClean >= STABLE_POLLS) {
+          return { gate, cleared: true, reason: 'auto_detected', elapsedMs: Date.now() - started, polls };
+        }
+      } else {
+        gateClean = 0;
+      }
+    }
+
+    if (polls % 20 === 0) {
       opts.onProgress?.(
-        `waiting for you to sign in (${Math.round((Date.now() - started) / 1000)}s) — close the window when done`,
+        `still waiting (${Math.round((Date.now() - started) / 1000)}s) — sign in, or close the window when done`,
       );
     }
   }
   // Captured regardless: see the header.
-  return { gate: null, cleared: sawBatch, reason: 'timeout', elapsedMs: Date.now() - started, polls };
+  return { gate, cleared: sawBatch, reason: 'timeout', elapsedMs: Date.now() - started, polls };
 }
 
 async function cookieNamesOf(ctx: BrowserContext): Promise<Set<string>> {
