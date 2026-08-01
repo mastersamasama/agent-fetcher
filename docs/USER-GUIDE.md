@@ -40,8 +40,14 @@ What you get:
 
 Also handled: **csv/tsv** (RFC 4180 quoting, delimiter sniffed from the header), **xml**
 (an indented outline — no record shape is invented, because an arbitrary XML document has
-none) and **epub** (chapters in spine order, which is the order the book declares; the
-zip's own order is usually alphabetical, so `chapter10` would come before `chapter2`).
+none), **epub** (chapters in spine order, which is the order the book declares; the zip's
+own order is usually alphabetical, so `chapter10` would come before `chapter2`) and
+**yaml / toml / ini / .txt / .log** (emitted verbatim in a fenced block — YAML is
+whitespace-significant, so reflowing it as prose would change what it means).
+
+Before the text formats were handled, a YAML file fell through to the HTML pipeline and came
+back as "the served HTML assembles its body with JavaScript" — false, and expensive, because
+the documented remedy is to escalate to a browser.
 
 **A scanned document returns exit 23** and says it has no text layer. af has no OCR and does
 not pretend: it would rather tell you than hand you plausible wrong text.
@@ -59,6 +65,10 @@ af get "https://www.bilibili.com/video/BV1qh3W6bEqf"
 
 Nothing about this is YouTube-specific. af asks yt-dlp's extractor table whether it knows
 the URL, so roughly 1750 sites work with no configuration.
+
+**Nothing to install.** If no `yt_dlp` module is importable, af downloads the standalone
+build the first time you read a video — once, pinned, and never on a plain page fetch. Your
+own installation always wins; `AF_YTDLP_PATH` overrides both.
 
 You get the title, description, transcript with a timestamp every ~30s, and threaded
 comments with like counts.
@@ -191,9 +201,23 @@ different sets. "Is this node up" is the wrong question.
 on a near tie, because services like YouTube and Cloudflare treat residential addresses as
 human.
 
+**Nothing to install.** af downloads its own proxy kernel the first time you run
+`af proxy use` or `test` — once, pinned to a known version, and only after it has confirmed
+you actually have nodes to route through. Set `AF_MIHOMO_PATH` to use your own instead.
+
 Your subscription token is stored `0600` outside the cache, never printed, and redacted in
 every output. af runs its **own** mihomo on 7897/9097 and does not touch a client you
 already run on 7890.
+
+Two things that will otherwise look like af failing:
+
+- **Some subscription links expire in minutes.** A provider may serve the config only for a
+  short window after you enable it in their panel; outside it you get a short notice instead
+  of nodes and `af proxy sub add` reports 0. That is the provider.
+- **A system-wide proxy client changes what node selection means.** If one is running with
+  fake-ip or TUN, your traffic can leave through *its* exit rather than the node af picked —
+  measured here: two nodes in different countries egressing from the same address. If
+  switching nodes appears to do nothing, check that first.
 
 ## Move where af keeps its data
 

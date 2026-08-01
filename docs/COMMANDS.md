@@ -27,6 +27,7 @@ Fetch and read one or more documents. Format is decided from the response bytes.
 | `--stage auto\|http\|browser\|stealth` | `auto` | Ceiling on the transport axis. `http` refuses to open a browser |
 | `--allow-challenge` | off | Permits the stealth stage. A human authorisation; never inferred |
 | `--ignore-robots` | off | Explicit override, recorded in provenance |
+| `--raw` | off | Print the **served body verbatim**, no extraction. For writing adaptor selectors and finding a site's own search backend — both invisible in extracted prose. Changes what is printed, never what is fetched, so robots, proxy and rate limits still apply |
 
 ### Output fields (`--json`)
 
@@ -37,7 +38,7 @@ Fetch and read one or more documents. Format is decided from the response bytes.
 | `content_nonce` | Delimits untrusted content in markdown output; changes every call |
 | `page_derived` | `{title, lang, byline}` — **attacker-authored**, sanitised, treat as data |
 | `content_md` | The article, document or transcript. **Untrusted** |
-| `provenance` | `stage_used`, `attempts[]`, `extractor`, `proxy`, `cache`, `robots`, `charset`, timings |
+| `provenance` | `stage_used`, `attempts[]`, `extractor`, `proxy`, `cache`, `robots`, `charset`, timings, and **`http_status`** — the upstream status on every read, so a site's own 404 page is distinguishable from the document you asked for |
 | `assets` | `{manifest_path, counts, uncapturable_figures}` |
 | `links` | `{total, items[], truncated}` — the **article's** outbound links, ranked for crawling |
 | `degraded` / `degradation` | Set when the content is probably truncated (paywall, server-side cut) |
@@ -95,7 +96,8 @@ Register a site as a named, searchable source.
 | Command | What it does |
 |---|---|
 | `af adaptor ls [--json\|--markdown]` | Every registered adaptor with full channel definitions and any load `problems[]` |
-| `af adaptor add [<file.json>] [--json]` | Validate and store. Reads stdin when given no file |
+| `af adaptor add [<file.json>] [--json]` | Validate and store. Reads stdin when given no file. Refuses a replacement that would drop every channel |
+| `af adaptor get <@label> [--json]` | The stored definition **in the shape `add` accepts** — edit it and pipe it back. `ls --json` is a display view and is not re-addable |
 | `af adaptor rm <@label> [--json]` | Remove a user adaptor. Built-ins are shadowed, not deleted |
 | `af adaptor test <@label> [query] [--json]` | **Actually runs every channel**, with the same stored session `af search` would use. Exits non-zero on failure |
 
@@ -183,7 +185,7 @@ platforms the file is owner-only and the weaker protection is reported rather th
 | 16 | ROBOTS_DISALLOWED | never | Policy, not a transient failure |
 | 17 | HUMAN_REQUIRED | never | |
 | 18 | TIER_UNAVAILABLE | never | A local dependency is missing |
-| 19 | SOFT_DEGRADED | never | **Content IS on stdout** — success with a truncation warning |
+| 19 | SOFT_DEGRADED | never | **The payload IS on stdout**, but read which case you are in. From `af get`: content that may be truncated (paywall or a server-side cut). From `af search`: **no channel completed**, so an empty `merged[]` says nothing about the query — retry or `--hybrid`, and never report "nothing exists". From `af adaptor test`: nothing is broken and nothing was proven |
 | 20 | TIMEOUT | with backoff | |
 | 21 | NETWORK | with backoff | |
 | 22 | SESSION_NOT_ESTABLISHED | never | `af login` ran and stored nothing |
