@@ -81,15 +81,32 @@ describe('redaction — this output must be safe to paste anywhere', () => {
     const r = redactUrl(url);
     expect(r).not.toContain('deadbeefcafe1234');
     expect(r).toContain('%3Credacted%3E');
-    // Everything that is not secret survives, so the row is still identifiable.
+    // The host and path survive, which is what makes the row identifiable.
     expect(r).toContain('provider.test');
-    expect(r).toContain('flag=clash');
+    expect(r).toContain('/api/v1/client/subscribe');
   });
 
-  it('redacts every credential-shaped parameter, not just `token`', () => {
-    for (const k of ['token', 'key', 'secret', 'auth', 'sid', 'uuid']) {
+  it('drops the WHOLE query, not only parameters whose name looks sensitive', () => {
+    // Measured leak: a provider that puts its entire credential in one unnamed base64
+    // query blob defeated name-based redaction completely and the full working
+    // subscription was printed. A redactor that only removes secrets it recognises fails
+    // open on every shape nobody thought of, so the query goes wholesale — including
+    // benign parameters, which are not worth the risk of guessing wrong.
+    const blob = 'https://cdn.test/?L2Rvd25sb2FkQ29uZmlnL0NsYXNoLmFzcHg_dXJrPVNFTlNJVElWRQ==';
+    expect(redactUrl(blob)).not.toContain('SENSITIVE');
+    expect(redactUrl(blob)).not.toContain('L2Rvd25sb2Fk');
+    for (const k of ['token', 'key', 'secret', 'auth', 'sid', 'uuid', 'unnamed', 'flag']) {
       expect(redactUrl(`https://x.test/?${k}=SENSITIVE`)).not.toContain('SENSITIVE');
     }
+  });
+
+  it('redacts a credential carried as a path segment, and keeps ordinary filenames', () => {
+    expect(redactUrl('https://x.test/9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f00')).not.toContain('9f8a7b6c');
+    expect(redactUrl('https://x.test/sub.yaml')).toContain('sub.yaml');
+  });
+
+  it('strips userinfo, which is a credential the query rules would never see', () => {
+    expect(redactUrl('https://user:hunter2@x.test/sub.yaml')).not.toContain('hunter2');
   });
 
   it('never leaks the token through the fingerprint', () => {

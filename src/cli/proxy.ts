@@ -16,6 +16,7 @@ import {
   SubscriptionStore,
   parseSubscription,
   redactUrl,
+  SUBSCRIPTION_HEADERS,
   tokenFingerprint,
   isResidential,
   type ProxyNode,
@@ -71,7 +72,7 @@ export async function runProxySubAdd(url: string, label: string | null, asJson: 
 
   // Fetched immediately, because a subscription that cannot be parsed should fail now
   // rather than the first time someone needs an exit.
-  const r = await transportFetch({ url, timeout: 25000, includeRawHtml: true });
+  const r = await transportFetch({ url, timeout: 25000, includeRawHtml: true, headers: SUBSCRIPTION_HEADERS });
   const nodes = parseSubscription(r.rawHtml ?? '');
   sub.last_fetched_at = new Date().toISOString();
   sub.last_node_count = nodes.length;
@@ -157,7 +158,7 @@ async function allNodes(cacheDir: string): Promise<{ nodes: ProxyNode[]; problem
   const problems: string[] = [];
   const used = new Set<string>();
   for (const s of subs) {
-    const r = await transportFetch({ url: s.url, timeout: 25000, includeRawHtml: true });
+    const r = await transportFetch({ url: s.url, timeout: 25000, includeRawHtml: true, headers: SUBSCRIPTION_HEADERS });
     const parsed = parseSubscription(r.rawHtml ?? '');
     if (parsed.length === 0) {
       problems.push(`${s.label}: ${r.error ?? 'no nodes'}`);

@@ -30,6 +30,7 @@
     "patchright": "^1.61.1",
     "turndown": "^7.2.2",
     "turndown-plugin-gfm": "^1.0.2",
+    "yaml": "^2.9.0",
     "youtube-caption-extractor": "^1.10.2"
   },
   "devDependencies": {
