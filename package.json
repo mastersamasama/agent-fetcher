@@ -1,7 +1,20 @@
 {
   "name": "agent-fetcher",
   "version": "0.0.1",
-  "description": "AI-first data acquisition orchestrator: image-aware extraction, deterministic contract",
+  "description": "An agent skill for reading the web — articles, PDFs, spreadsheets, video transcripts — that never confuses \"blocked\" with \"nothing found\".",
+  "keywords": [
+    "ai-agent",
+    "agent-skill",
+    "claude-code",
+    "llm-tools",
+    "web-scraping",
+    "content-extraction",
+    "readability",
+    "pdf-extraction",
+    "document-parsing",
+    "transcript",
+    "cli"
+  ],
   "license": "MIT",
   "author": "mastersamasama",
   "repository": {
