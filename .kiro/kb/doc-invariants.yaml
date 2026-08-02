@@ -1,0 +1,8 @@
+# 文件不變式 —— 由人宣告，機械查核。
+- claim: "COMMANDS.md documents every exit code the contract defines"
+  doc: docs/COMMANDS.md
+  evidence: {kind: cross-enum, source: "src/contract/errors.ts", pattern: "^  ([A-Z_]+): \d+,"}
+
+- claim: "COMMANDS.md documents every flag the CLI actually parses"
+  doc: docs/COMMANDS.md
+  evidence: {kind: cross-enum, source: "src/cli.ts", pattern: "case '(--[a-z-]+)':"}

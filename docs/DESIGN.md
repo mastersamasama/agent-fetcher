@@ -1,5 +1,11 @@
 # agent-fetcher — AI-first 資料取得層設計文件
 
+<!-- doc-invariant: skip -->
+> **這是設計規格（TRD），不是現狀說明。**
+> 其中描述的功能有些從未實作（例：`af daemon`）。自動的 doc↔code 查核
+> 會跳過本檔並在每次執行時列出這個跳過——現狀請以 `docs/COMMANDS.md`
+> 與 `af --help` 為準。
+
 | | |
 |---|---|
 | 版本 | v0.2（challenge loop round 1 後重寫） |
@@ -415,7 +421,7 @@ CDP 事件雖免間隔，但沒有任何單一事件的意思是「人做完了�
 
 每次呼叫新程序 → BROWSER/STEALTH 階每個 URL 都冷啟瀏覽器，且丟棄已取得的 challenge clearance。
 
-**v1 的處理**：`af daemon start|stop|status` —— 背景常駐，以 (persona, host-group) 為鍵維護 context 池，idle TTL 後回收，CLI 經 named pipe（Windows）／unix socket 通訊。**daemon 未啟動時一切照常運作，只是慢**。
+**v1 的處理**（📋 **規格，未實作** —— `af daemon` 至今不存在於 CLI，此節描述的是當初的設計意圖）：`af daemon start|stop|status` —— 背景常駐，以 (persona, host-group) 為鍵維護 context 池，idle TTL 後回收，CLI 經 named pipe（Windows）／unix socket 通訊。**daemon 未啟動時一切照常運作，只是慢**。
 
 ### 4.8 階梯記憶
 
@@ -584,7 +590,7 @@ af sessions ls | rm              # ⚠ export 已從 v1 移除（§10.2）
 af adaptor ls [--markdown] | add | test
 af assets fetch <doc_id> [--only <id>,<id>] [--refresh] [--max-bytes] [--min-px]
 af cache path | gc
-af daemon start | stop | status
+af daemon start | stop | status     # 📋 規格，未實作
 af doctor [--json]
 ```
 
