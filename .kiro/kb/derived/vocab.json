@@ -1,14 +1,23 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-07-30T08:55:30Z",
-  "total_terms": 127,
-  "corpus_size_N": 9,
+  "generated_at": "2026-08-02T09:48:57Z",
+  "total_terms": 236,
+  "corpus_size_N": 17,
   "entries": [
+    {
+      "term": "af",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
     {
       "term": "agent",
       "type": "keyword",
-      "doc_freq": 2,
+      "doc_freq": 3,
       "page_ids": [
+        "mind-2026-08-skill-is-the-product",
         "pit-2026-07-agent-fetch-media-export",
         "pit-2026-07-agent-fetch-target-select"
       ]
@@ -23,6 +32,14 @@
       ]
     },
     {
+      "term": "api",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
       "term": "chrome",
       "type": "keyword",
       "doc_freq": 2,
@@ -32,11 +49,36 @@
       ]
     },
     {
+      "term": "clash",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "cli",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    {
       "term": "context",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "controller",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel",
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     {
@@ -53,6 +95,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "dns",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -77,6 +127,22 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "fake",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "fake-ip",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -121,6 +187,15 @@
       ]
     },
     {
+      "term": "mihomo",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel",
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
       "term": "must",
       "type": "keyword",
       "doc_freq": 1,
@@ -147,9 +222,10 @@
     {
       "term": "process",
       "type": "keyword",
-      "doc_freq": 1,
+      "doc_freq": 2,
       "page_ids": [
-        "pit-2026-07-httpcloak-teardown-exit-code"
+        "pit-2026-07-httpcloak-teardown-exit-code",
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -158,6 +234,31 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "providers",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
+      "term": "proxy",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel",
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
+      "term": "proxy-providers",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     {
@@ -201,11 +302,27 @@
       ]
     },
     {
+      "term": "schema",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
       "term": "searxng",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "skill",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
       ]
     },
     {
@@ -222,6 +339,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
+      "term": "tun",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -258,6 +383,31 @@
       ]
     },
     {
+      "term": "一件",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
+      "term": "一個",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired",
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "一類",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "上",
       "type": "keyword",
       "doc_freq": 1,
@@ -271,6 +421,22 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
+      "term": "不到",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
+      "term": "不寫",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
       ]
     },
     {
@@ -292,9 +458,10 @@
     {
       "term": "不相",
       "type": "keyword",
-      "doc_freq": 1,
+      "doc_freq": 2,
       "page_ids": [
-        "pit-2026-07-searxng-dual-403"
+        "pit-2026-07-searxng-dual-403",
+        "pit-2026-08-loose-matching"
       ]
     },
     {
@@ -314,11 +481,35 @@
       ]
     },
     {
+      "term": "串寬",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "主要",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "了一",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
+      "term": "了沒",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
       ]
     },
     {
@@ -330,11 +521,43 @@
       ]
     },
     {
+      "term": "件事",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
       "term": "件根",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "任何",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
+      "term": "何程",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
+      "term": "作的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
       ]
     },
     {
@@ -346,11 +569,51 @@
       ]
     },
     {
+      "term": "個實",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "個格",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "個能",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
+      "term": "做分",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "光所",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
+      "term": "入的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     {
@@ -378,11 +641,20 @@
       ]
     },
     {
-      "term": "出口",
+      "term": "共用",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
-        "pit-2026-07-turnstile-ip-reputation"
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
+      "term": "出口",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-07-turnstile-ip-reputation",
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -394,6 +666,14 @@
       ]
     },
     {
+      "term": "分類",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "制走",
       "type": "keyword",
       "doc_freq": 1,
@@ -402,11 +682,35 @@
       ]
     },
     {
+      "term": "力的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "動的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    {
       "term": "匯入",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "卻沒",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
       ]
     },
     {
@@ -434,11 +738,28 @@
       ]
     },
     {
+      "term": "同一",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty",
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "同時",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "告了",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
       ]
     },
     {
@@ -474,6 +795,14 @@
       ]
     },
     {
+      "term": "回報",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
       "term": "圖片",
       "type": "keyword",
       "doc_freq": 1,
@@ -487,6 +816,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    {
+      "term": "報成",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
       ]
     },
     {
@@ -506,11 +843,27 @@
       ]
     },
     {
+      "term": "失敗",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
       "term": "套件",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "字串",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
       ]
     },
     {
@@ -530,11 +883,115 @@
       ]
     },
     {
+      "term": "定址",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
+      "term": "客戶",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "宣告",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
+      "term": "實作",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "實例",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
+      "term": "寫共",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
+      "term": "寬鬆",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "對做",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "工具",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    {
+      "term": "己的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
       "term": "已同",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "干的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "式或",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "式讀",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
       ]
     },
     {
@@ -546,11 +1003,28 @@
       ]
     },
     {
+      "term": "成同",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty",
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "成因",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "成整",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
       ]
     },
     {
@@ -562,6 +1036,22 @@
       ]
     },
     {
+      "term": "或能",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "戶端",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
       "term": "所有",
       "type": "keyword",
       "doc_freq": 1,
@@ -570,11 +1060,35 @@
       ]
     },
     {
+      "term": "把一",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "把不",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "抽取",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "持每",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -594,6 +1108,14 @@
       ]
     },
     {
+      "term": "挾持",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
       "term": "掛既",
       "type": "keyword",
       "doc_freq": 1,
@@ -607,6 +1129,22 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "敗當",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "整個",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
       ]
     },
     {
@@ -626,11 +1164,27 @@
       ]
     },
     {
+      "term": "是",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    {
       "term": "是瀏",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "是產",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
       ]
     },
     {
@@ -658,6 +1212,22 @@
       ]
     },
     {
+      "term": "會挾",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "有任",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
       "term": "有兩",
       "type": "keyword",
       "doc_freq": 1,
@@ -682,11 +1252,43 @@
       ]
     },
     {
+      "term": "東西",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "查不",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
+      "term": "查了",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
       "term": "根不",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
+      ]
+    },
+    {
+      "term": "格式",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
       ]
     },
     {
@@ -698,6 +1300,14 @@
       ]
     },
     {
+      "term": "歸成",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "死附",
       "type": "keyword",
       "doc_freq": 1,
@@ -706,11 +1316,52 @@
       ]
     },
     {
+      "term": "每個",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "比對",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "永遠",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
       "term": "決定",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "沒有",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty",
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
+      "term": "法經",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     {
@@ -731,6 +1382,14 @@
       ]
     },
     {
+      "term": "無法",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
       "term": "片零",
       "type": "keyword",
       "doc_freq": 1,
@@ -747,11 +1406,35 @@
       ]
     },
     {
+      "term": "產品",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    {
       "term": "用",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "conv-2026-07-patchright-real-chrome"
+      ]
+    },
+    {
+      "term": "用字",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "用的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
       ]
     },
     {
@@ -771,13 +1454,38 @@
       ]
     },
     {
+      "term": "當成",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
       "term": "的",
       "type": "keyword",
-      "doc_freq": 3,
+      "doc_freq": 4,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export",
         "pit-2026-07-agent-fetch-target-select",
-        "pit-2026-07-searxng-dual-403"
+        "pit-2026-07-searxng-dual-403",
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "的失",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    {
+      "term": "的工",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
       ]
     },
     {
@@ -786,6 +1494,30 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "的東",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
+      "term": "的節",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
+      "term": "相干",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
       ]
     },
     {
@@ -805,11 +1537,27 @@
       ]
     },
     {
+      "term": "程式",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
       "term": "種互",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "端的",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -822,11 +1570,52 @@
       ]
     },
     {
+      "term": "節點",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
+      "term": "系統",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "統級",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    {
+      "term": "經",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    {
       "term": "線讀",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    {
+      "term": "能力",
+      "type": "keyword",
+      "doc_freq": 2,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired",
+        "pit-2026-08-one-impl-not-the-format"
       ]
     },
     {
@@ -838,11 +1627,35 @@
       ]
     },
     {
+      "term": "自己",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
       "term": "自架",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    {
+      "term": "與",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
+      "term": "與出",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     {
@@ -854,11 +1667,27 @@
       ]
     },
     {
+      "term": "被回",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    {
       "term": "被靜",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "西歸",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
       ]
     },
     {
@@ -895,6 +1724,14 @@
       ]
     },
     {
+      "term": "讀它",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    {
       "term": "讓",
       "type": "keyword",
       "doc_freq": 1,
@@ -916,6 +1753,22 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    {
+      "term": "跑自",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    {
+      "term": "載入",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     {
@@ -948,6 +1801,14 @@
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    {
+      "term": "遠不",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
       ]
     },
     {
@@ -1023,11 +1884,35 @@
       ]
     },
     {
+      "term": "驅動",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    {
+      "term": "鬆比",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    {
       "term": "默丟",
       "type": "keyword",
       "doc_freq": 1,
       "page_ids": [
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    {
+      "term": "點無",
+      "type": "keyword",
+      "doc_freq": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     }
   ]

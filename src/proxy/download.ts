@@ -15,6 +15,14 @@
  * is why neither mihomo nor sing-box ships a WASM build.
  *
  * So the binary stays, and af earns its keep by making it invisible.
+ *
+ * WHY AT POINT OF USE AND NOT IN A postinstall SCRIPT: two costs land on the wrong people
+ * that way. Someone who never touches `af proxy` would pay 16 MB for a kernel they will
+ * never run, and a network fetch during `npm install` fails in exactly the environments
+ * least able to explain why it failed — a CI image with no egress, a corporate proxy, an
+ * offline machine — where the error surfaces as a broken install rather than as a feature
+ * that has not been used yet. Fetching here means the download only ever happens to
+ * someone who has already asked for the thing it is for.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, chmod, rename, access } from 'node:fs/promises';

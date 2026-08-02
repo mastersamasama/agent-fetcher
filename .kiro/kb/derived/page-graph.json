@@ -1,24 +1,52 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-07-30T08:55:30Z",
-  "node_count": 9,
-  "edge_count": 5,
+  "generated_at": "2026-08-02T09:48:57Z",
+  "node_count": 17,
+  "edge_count": 19,
   "nodes": [
     "conv-2026-07-patchright-real-chrome",
     "conv-2026-07-robots-unreachable-disallow",
+    "dec-2026-08-own-proxy-kernel",
+    "mind-2026-08-skill-is-the-product",
     "pit-2026-07-agent-fetch-media-export",
     "pit-2026-07-agent-fetch-target-select",
     "pit-2026-07-chrome-cdp-cookie-lockout",
     "pit-2026-07-extractor-figure-loss",
     "pit-2026-07-httpcloak-teardown-exit-code",
     "pit-2026-07-searxng-dual-403",
-    "pit-2026-07-turnstile-ip-reputation"
+    "pit-2026-07-turnstile-ip-reputation",
+    "pit-2026-08-blocked-vs-empty",
+    "pit-2026-08-clash-provider-not-addressable",
+    "pit-2026-08-declared-but-unwired",
+    "pit-2026-08-loose-matching",
+    "pit-2026-08-one-impl-not-the-format",
+    "pit-2026-08-system-proxy-hijacks-dns"
   ],
   "edges": [
     {
       "from": "conv-2026-07-patchright-real-chrome",
       "to": "pit-2026-07-chrome-cdp-cookie-lockout",
       "kind": "related"
+    },
+    {
+      "from": "dec-2026-08-own-proxy-kernel",
+      "to": "pit-2026-08-clash-provider-not-addressable",
+      "kind": "mention"
+    },
+    {
+      "from": "dec-2026-08-own-proxy-kernel",
+      "to": "pit-2026-08-clash-provider-not-addressable",
+      "kind": "related"
+    },
+    {
+      "from": "dec-2026-08-own-proxy-kernel",
+      "to": "pit-2026-08-clash-provider-not-addressable",
+      "kind": "wikilink"
+    },
+    {
+      "from": "mind-2026-08-skill-is-the-product",
+      "to": "pit-2026-08-declared-but-unwired",
+      "kind": "mention"
     },
     {
       "from": "pit-2026-07-agent-fetch-media-export",
@@ -39,6 +67,56 @@
       "from": "pit-2026-07-turnstile-ip-reputation",
       "to": "conv-2026-07-patchright-real-chrome",
       "kind": "related"
+    },
+    {
+      "from": "pit-2026-08-blocked-vs-empty",
+      "to": "pit-2026-08-declared-but-unwired",
+      "kind": "mention"
+    },
+    {
+      "from": "pit-2026-08-blocked-vs-empty",
+      "to": "pit-2026-08-declared-but-unwired",
+      "kind": "wikilink"
+    },
+    {
+      "from": "pit-2026-08-clash-provider-not-addressable",
+      "to": "dec-2026-08-own-proxy-kernel",
+      "kind": "mention"
+    },
+    {
+      "from": "pit-2026-08-clash-provider-not-addressable",
+      "to": "dec-2026-08-own-proxy-kernel",
+      "kind": "wikilink"
+    },
+    {
+      "from": "pit-2026-08-loose-matching",
+      "to": "pit-2026-08-blocked-vs-empty",
+      "kind": "mention"
+    },
+    {
+      "from": "pit-2026-08-loose-matching",
+      "to": "pit-2026-08-blocked-vs-empty",
+      "kind": "wikilink"
+    },
+    {
+      "from": "pit-2026-08-one-impl-not-the-format",
+      "to": "pit-2026-08-blocked-vs-empty",
+      "kind": "mention"
+    },
+    {
+      "from": "pit-2026-08-one-impl-not-the-format",
+      "to": "pit-2026-08-blocked-vs-empty",
+      "kind": "wikilink"
+    },
+    {
+      "from": "pit-2026-08-system-proxy-hijacks-dns",
+      "to": "pit-2026-08-one-impl-not-the-format",
+      "kind": "mention"
+    },
+    {
+      "from": "pit-2026-08-system-proxy-hijacks-dns",
+      "to": "pit-2026-08-one-impl-not-the-format",
+      "kind": "wikilink"
     }
   ]
 }

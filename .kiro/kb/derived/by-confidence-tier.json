@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-07-30T08:55:30Z",
+  "generated_at": "2026-08-02T09:48:57Z",
   "tiers": {
     "0.7-0.8": [
       "pit-2026-07-turnstile-ip-reputation"
@@ -11,11 +11,19 @@
     "0.9+": [
       "conv-2026-07-patchright-real-chrome",
       "conv-2026-07-robots-unreachable-disallow",
+      "dec-2026-08-own-proxy-kernel",
+      "mind-2026-08-skill-is-the-product",
       "pit-2026-07-agent-fetch-media-export",
       "pit-2026-07-chrome-cdp-cookie-lockout",
       "pit-2026-07-extractor-figure-loss",
       "pit-2026-07-httpcloak-teardown-exit-code",
-      "pit-2026-07-searxng-dual-403"
+      "pit-2026-07-searxng-dual-403",
+      "pit-2026-08-blocked-vs-empty",
+      "pit-2026-08-clash-provider-not-addressable",
+      "pit-2026-08-declared-but-unwired",
+      "pit-2026-08-loose-matching",
+      "pit-2026-08-one-impl-not-the-format",
+      "pit-2026-08-system-proxy-hijacks-dns"
     ]
   }
 }

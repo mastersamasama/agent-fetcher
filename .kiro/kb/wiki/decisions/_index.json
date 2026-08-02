@@ -1,6 +1,28 @@
 {
   "page_type": "decisions",
-  "count": 0,
-  "last_updated": "2026-07-30T07:44:18Z",
-  "pages": []
+  "count": 1,
+  "last_updated": "2026-08-02T09:48:57Z",
+  "pages": [
+    {
+      "id": "dec-2026-08-own-proxy-kernel",
+      "title": "af 跑自己的 mihomo 實例，永遠不寫共用的 proxy controller",
+      "slug": "",
+      "tags": [
+        "proxy",
+        "mihomo",
+        "clash",
+        "controller",
+        "port",
+        "isolation",
+        "daemon"
+      ],
+      "domain": "proxy",
+      "scope": "proxy",
+      "confidence": 0.95,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "節點切換必須只影響 af；共用 controller 上切換會改動使用者整台機器的流量",
+      "created_at": "2026-08-02T00:00:00Z"
+    }
+  ]
 }

@@ -1,11 +1,14 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-07-30T08:55:30Z",
-  "total_targets": 4,
+  "generated_at": "2026-08-02T09:48:57Z",
+  "total_targets": 9,
   "backlinks": {
     "conv-2026-07-patchright-real-chrome": [
       "pit-2026-07-chrome-cdp-cookie-lockout",
       "pit-2026-07-turnstile-ip-reputation"
+    ],
+    "dec-2026-08-own-proxy-kernel": [
+      "pit-2026-08-clash-provider-not-addressable"
     ],
     "pit-2026-07-agent-fetch-media-export": [
       "pit-2026-07-agent-fetch-target-select"
@@ -15,6 +18,20 @@
     ],
     "pit-2026-07-chrome-cdp-cookie-lockout": [
       "conv-2026-07-patchright-real-chrome"
+    ],
+    "pit-2026-08-blocked-vs-empty": [
+      "pit-2026-08-loose-matching",
+      "pit-2026-08-one-impl-not-the-format"
+    ],
+    "pit-2026-08-clash-provider-not-addressable": [
+      "dec-2026-08-own-proxy-kernel"
+    ],
+    "pit-2026-08-declared-but-unwired": [
+      "mind-2026-08-skill-is-the-product",
+      "pit-2026-08-blocked-vs-empty"
+    ],
+    "pit-2026-08-one-impl-not-the-format": [
+      "pit-2026-08-system-proxy-hijacks-dns"
     ]
   }
 }

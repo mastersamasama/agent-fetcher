@@ -1,14 +1,38 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-07-30T08:55:30Z",
-  "total_scopes": 5,
+  "generated_at": "2026-08-02T09:48:57Z",
+  "total_scopes": 11,
   "scopes": {
+    "architecture": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
     "browser-automation": {
       "page_count": 3,
       "page_ids": [
         "conv-2026-07-patchright-real-chrome",
         "pit-2026-07-chrome-cdp-cookie-lockout",
         "pit-2026-07-turnstile-ip-reputation"
+      ]
+    },
+    "classification": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    "contract": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    "diagnosis": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
       ]
     },
     "extraction": {
@@ -23,6 +47,20 @@
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    "product": {
+      "page_count": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    "proxy": {
+      "page_count": 3,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel",
+        "pit-2026-08-clash-provider-not-addressable",
+        "pit-2026-08-system-proxy-hijacks-dns"
       ]
     },
     "robots-compliance": {

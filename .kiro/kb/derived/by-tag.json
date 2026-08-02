@@ -1,8 +1,14 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-07-30T08:55:30Z",
-  "total_tags": 41,
+  "generated_at": "2026-08-02T09:48:57Z",
+  "total_tags": 86,
   "tags": {
+    "198.18": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
     "403": {
       "page_count": 1,
       "page_ids": [
@@ -42,6 +48,12 @@
         "pit-2026-07-turnstile-ip-reputation"
       ]
     },
+    "case-insensitive": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
     "cdp": {
       "page_count": 1,
       "page_ids": [
@@ -55,9 +67,29 @@
         "pit-2026-07-chrome-cdp-cookie-lockout"
       ]
     },
-    "cli": {
+    "clash": {
+      "page_count": 2,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel",
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    "clash-verge": {
       "page_count": 1,
       "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    "classification": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    "cli": {
+      "page_count": 2,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product",
         "pit-2026-07-agent-fetch-target-select"
       ]
     },
@@ -73,6 +105,31 @@
         "conv-2026-07-robots-unreachable-disallow"
       ]
     },
+    "config": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    "contract": {
+      "page_count": 2,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty",
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    "controller": {
+      "page_count": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    "controller-api": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
     "cookies": {
       "page_count": 1,
       "page_ids": [
@@ -85,16 +142,89 @@
         "conv-2026-07-robots-unreachable-disallow"
       ]
     },
+    "daemon": {
+      "page_count": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    "dead-config": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
     "deep-import": {
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
       ]
     },
-    "exit-code": {
+    "delay": {
       "page_count": 1,
       "page_ids": [
-        "pit-2026-07-httpcloak-teardown-exit-code"
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
+    "dependency": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    "diagnosis": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    "dns": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    "documentation": {
+      "page_count": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    "documentation-drift": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
+      ]
+    },
+    "egress": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    "entry-point": {
+      "page_count": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
+    "environment": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    "error-reporting": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    "exit-code": {
+      "page_count": 2,
+      "page_ids": [
+        "pit-2026-07-httpcloak-teardown-exit-code",
+        "pit-2026-08-blocked-vs-empty"
       ]
     },
     "exit-ip": {
@@ -113,6 +243,18 @@
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-extractor-figure-loss"
+      ]
+    },
+    "fake-ip": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
+    "false-positive": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
       ]
     },
     "figures": {
@@ -139,16 +281,59 @@
         "pit-2026-07-extractor-figure-loss"
       ]
     },
+    "isolation": {
+      "page_count": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    "layering": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    "matching": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    "measurement": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
     "media": {
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-media-export"
       ]
     },
+    "mihomo": {
+      "page_count": 2,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel",
+        "pit-2026-08-clash-provider-not-addressable"
+      ]
+    },
     "native-binding": {
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-httpcloak-teardown-exit-code"
+      ]
+    },
+    "observability": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    "onboarding": {
+      "page_count": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
       ]
     },
     "patchright": {
@@ -163,10 +348,52 @@
         "conv-2026-07-patchright-real-chrome"
       ]
     },
+    "port": {
+      "page_count": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    "prefix": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
+    "premature-conclusion": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    "product-intent": {
+      "page_count": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
     "profile": {
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-chrome-cdp-cookie-lockout"
+      ]
+    },
+    "provenance": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    "proxy": {
+      "page_count": 1,
+      "page_ids": [
+        "dec-2026-08-own-proxy-kernel"
+      ]
+    },
+    "proxy-providers": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     "quirk": {
@@ -181,6 +408,12 @@
         "pit-2026-07-extractor-figure-loss"
       ]
     },
+    "regex": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-loose-matching"
+      ]
+    },
     "rfc9309": {
       "page_count": 1,
       "page_ids": [
@@ -191,6 +424,18 @@
       "page_count": 1,
       "page_ids": [
         "conv-2026-07-robots-unreachable-disallow"
+      ]
+    },
+    "root-cause": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-one-impl-not-the-format"
+      ]
+    },
+    "schema": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
       ]
     },
     "search": {
@@ -205,10 +450,28 @@
         "pit-2026-07-searxng-dual-403"
       ]
     },
+    "silent-failure": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-blocked-vs-empty"
+      ]
+    },
+    "skill": {
+      "page_count": 1,
+      "page_ids": [
+        "mind-2026-08-skill-is-the-product"
+      ]
+    },
     "strategy-selection": {
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-agent-fetch-target-select"
+      ]
+    },
+    "subscription": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-clash-provider-not-addressable"
       ]
     },
     "targetSelector": {
@@ -229,6 +492,12 @@
         "pit-2026-07-extractor-figure-loss"
       ]
     },
+    "tun": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-system-proxy-hijacks-dns"
+      ]
+    },
     "turnstile": {
       "page_count": 1,
       "page_ids": [
@@ -245,6 +514,12 @@
       "page_count": 1,
       "page_ids": [
         "pit-2026-07-searxng-dual-403"
+      ]
+    },
+    "validation": {
+      "page_count": 1,
+      "page_ids": [
+        "pit-2026-08-declared-but-unwired"
       ]
     },
     "windows": {

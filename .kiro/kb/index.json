@@ -37,6 +37,50 @@
       ],
       "last_updated": "2026-07-30T00:00:00Z"
     },
+    "dec-2026-08-own-proxy-kernel": {
+      "type": "decisions",
+      "path": "wiki/decisions/dec-2026-08-own-proxy-kernel.md",
+      "title": "af 跑自己的 mihomo 實例，永遠不寫共用的 proxy controller",
+      "domain": "proxy",
+      "scope": "proxy",
+      "scope_secondary": "architecture",
+      "confidence": 0.95,
+      "status": "accepted",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "節點切換必須只影響 af；共用 controller 上切換會改動使用者整台機器的流量",
+      "tags": [
+        "proxy",
+        "mihomo",
+        "clash",
+        "controller",
+        "port",
+        "isolation",
+        "daemon"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
+    "mind-2026-08-skill-is-the-product": {
+      "type": "mindsets",
+      "path": "wiki/mindsets/mind-2026-08-skill-is-the-product.md",
+      "title": "skill 是產品，CLI 是 agent 驅動的工具",
+      "domain": "product",
+      "scope": "product",
+      "scope_secondary": "documentation",
+      "confidence": 0.9,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "使用者裝的是 skill 然後直接開口；CLI 是底下被驅動的東西，不是要人學的介面",
+      "tags": [
+        "product-intent",
+        "entry-point",
+        "skill",
+        "cli",
+        "onboarding",
+        "documentation"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
     "pit-2026-07-agent-fetch-media-export": {
       "type": "pitfalls",
       "path": "wiki/pitfalls/pit-2026-07-agent-fetch-media-export.md",
@@ -180,9 +224,144 @@
         "captcha"
       ],
       "last_updated": "2026-07-30T00:00:00Z"
+    },
+    "pit-2026-08-blocked-vs-empty": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-08-blocked-vs-empty.md",
+      "title": "「查不到」與「查了沒有」被回報成同一件事",
+      "domain": "contract",
+      "scope": "contract",
+      "scope_secondary": "architecture",
+      "confidence": 0.95,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "阻擋、失敗、空結果共用同一個成功回傳——呼叫端無法分辨，十一次復發",
+      "tags": [
+        "exit-code",
+        "contract",
+        "error-reporting",
+        "silent-failure",
+        "provenance",
+        "observability"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
+    "pit-2026-08-clash-provider-not-addressable": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-08-clash-provider-not-addressable.md",
+      "title": "mihomo 經 proxy-providers 載入的節點無法經 controller API 定址",
+      "domain": "proxy",
+      "scope": "proxy",
+      "confidence": 0.95,
+      "severity": "MAJOR",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "provider 消化 56 個節點都正常，但 /proxies 只回 group，每節點 delay 全部 404",
+      "tags": [
+        "mihomo",
+        "clash",
+        "proxy-providers",
+        "controller-api",
+        "delay",
+        "subscription"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
+    "pit-2026-08-declared-but-unwired": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-08-declared-but-unwired.md",
+      "title": "schema 宣告了一個能力，卻沒有任何程式讀它",
+      "domain": "architecture",
+      "scope": "architecture",
+      "scope_secondary": "contract",
+      "confidence": 0.95,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "欄位通過驗證、文件照著寫、行為永遠不來——四次復發，每次都是獨立發現",
+      "tags": [
+        "schema",
+        "config",
+        "dead-config",
+        "contract",
+        "validation",
+        "documentation-drift"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
+    "pit-2026-08-loose-matching": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-08-loose-matching.md",
+      "title": "用字串寬鬆比對做分類，把不相干的東西歸成同一類",
+      "domain": "classification",
+      "scope": "classification",
+      "scope_secondary": "contract",
+      "confidence": 0.95,
+      "severity": "MAJOR",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "前綴/大小寫/子字串比對讓 x.test 變社群連結、匿名 sid 變憑證、OK 變錯誤",
+      "tags": [
+        "regex",
+        "matching",
+        "classification",
+        "prefix",
+        "case-insensitive",
+        "false-positive"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
+    "pit-2026-08-one-impl-not-the-format": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-08-one-impl-not-the-format.md",
+      "title": "把一個實作的失敗當成整個格式或能力的失敗",
+      "domain": "diagnosis",
+      "scope": "diagnosis",
+      "scope_secondary": "architecture",
+      "confidence": 0.95,
+      "severity": "HIGH",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "換一個庫就從 0 字元變成 38958——失敗屬於實作，結論卻寫成格式不支援",
+      "tags": [
+        "diagnosis",
+        "root-cause",
+        "dependency",
+        "premature-conclusion",
+        "measurement",
+        "layering"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
+    },
+    "pit-2026-08-system-proxy-hijacks-dns": {
+      "type": "pitfalls",
+      "path": "wiki/pitfalls/pit-2026-08-system-proxy-hijacks-dns.md",
+      "title": "系統級 clash 客戶端的 fake-ip / TUN 會挾持每個 process 的 DNS 與出口",
+      "domain": "proxy",
+      "scope": "proxy",
+      "scope_secondary": "diagnosis",
+      "confidence": 0.9,
+      "severity": "MAJOR",
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "OS 回 198.18.0.206、af 自解得 155.254.102.213；兩國節點量到同一個出口位址",
+      "tags": [
+        "fake-ip",
+        "tun",
+        "dns",
+        "clash-verge",
+        "environment",
+        "egress",
+        "198.18"
+      ],
+      "last_updated": "2026-08-02T00:00:00Z"
     }
   },
   "tags_index": {
+    "198.18": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
     "403": [
       "pit-2026-07-searxng-dual-403"
     ],
@@ -204,6 +383,9 @@
     "captcha": [
       "pit-2026-07-turnstile-ip-reputation"
     ],
+    "case-insensitive": [
+      "pit-2026-08-loose-matching"
+    ],
     "cdp": [
       "pit-2026-07-chrome-cdp-cookie-lockout"
     ],
@@ -211,7 +393,18 @@
       "conv-2026-07-patchright-real-chrome",
       "pit-2026-07-chrome-cdp-cookie-lockout"
     ],
+    "clash": [
+      "dec-2026-08-own-proxy-kernel",
+      "pit-2026-08-clash-provider-not-addressable"
+    ],
+    "clash-verge": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
+    "classification": [
+      "pit-2026-08-loose-matching"
+    ],
     "cli": [
+      "mind-2026-08-skill-is-the-product",
       "pit-2026-07-agent-fetch-target-select"
     ],
     "cloudflare": [
@@ -220,17 +413,67 @@
     "compliance": [
       "conv-2026-07-robots-unreachable-disallow"
     ],
+    "config": [
+      "pit-2026-08-declared-but-unwired"
+    ],
+    "contract": [
+      "pit-2026-08-blocked-vs-empty",
+      "pit-2026-08-declared-but-unwired"
+    ],
+    "controller": [
+      "dec-2026-08-own-proxy-kernel"
+    ],
+    "controller-api": [
+      "pit-2026-08-clash-provider-not-addressable"
+    ],
     "cookies": [
       "pit-2026-07-chrome-cdp-cookie-lockout"
     ],
     "crawler": [
       "conv-2026-07-robots-unreachable-disallow"
     ],
+    "daemon": [
+      "dec-2026-08-own-proxy-kernel"
+    ],
+    "dead-config": [
+      "pit-2026-08-declared-but-unwired"
+    ],
     "deep-import": [
       "pit-2026-07-agent-fetch-media-export"
     ],
+    "delay": [
+      "pit-2026-08-clash-provider-not-addressable"
+    ],
+    "dependency": [
+      "pit-2026-08-one-impl-not-the-format"
+    ],
+    "diagnosis": [
+      "pit-2026-08-one-impl-not-the-format"
+    ],
+    "dns": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
+    "documentation": [
+      "mind-2026-08-skill-is-the-product"
+    ],
+    "documentation-drift": [
+      "pit-2026-08-declared-but-unwired"
+    ],
+    "egress": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
+    "entry-point": [
+      "mind-2026-08-skill-is-the-product"
+    ],
+    "environment": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
+    "error-reporting": [
+      "pit-2026-08-blocked-vs-empty"
+    ],
     "exit-code": [
-      "pit-2026-07-httpcloak-teardown-exit-code"
+      "pit-2026-07-httpcloak-teardown-exit-code",
+      "pit-2026-08-blocked-vs-empty"
     ],
     "exit-ip": [
       "pit-2026-07-turnstile-ip-reputation"
@@ -240,6 +483,12 @@
     ],
     "extraction": [
       "pit-2026-07-extractor-figure-loss"
+    ],
+    "fake-ip": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
+    "false-positive": [
+      "pit-2026-08-loose-matching"
     ],
     "figures": [
       "pit-2026-07-extractor-figure-loss"
@@ -253,11 +502,33 @@
     "image-aware": [
       "pit-2026-07-extractor-figure-loss"
     ],
+    "isolation": [
+      "dec-2026-08-own-proxy-kernel"
+    ],
+    "layering": [
+      "pit-2026-08-one-impl-not-the-format"
+    ],
+    "matching": [
+      "pit-2026-08-loose-matching"
+    ],
+    "measurement": [
+      "pit-2026-08-one-impl-not-the-format"
+    ],
     "media": [
       "pit-2026-07-agent-fetch-media-export"
     ],
+    "mihomo": [
+      "dec-2026-08-own-proxy-kernel",
+      "pit-2026-08-clash-provider-not-addressable"
+    ],
     "native-binding": [
       "pit-2026-07-httpcloak-teardown-exit-code"
+    ],
+    "observability": [
+      "pit-2026-08-blocked-vs-empty"
+    ],
+    "onboarding": [
+      "mind-2026-08-skill-is-the-product"
     ],
     "patchright": [
       "conv-2026-07-patchright-real-chrome"
@@ -265,8 +536,29 @@
     "persistent-context": [
       "conv-2026-07-patchright-real-chrome"
     ],
+    "port": [
+      "dec-2026-08-own-proxy-kernel"
+    ],
+    "prefix": [
+      "pit-2026-08-loose-matching"
+    ],
+    "premature-conclusion": [
+      "pit-2026-08-one-impl-not-the-format"
+    ],
+    "product-intent": [
+      "mind-2026-08-skill-is-the-product"
+    ],
     "profile": [
       "pit-2026-07-chrome-cdp-cookie-lockout"
+    ],
+    "provenance": [
+      "pit-2026-08-blocked-vs-empty"
+    ],
+    "proxy": [
+      "dec-2026-08-own-proxy-kernel"
+    ],
+    "proxy-providers": [
+      "pit-2026-08-clash-provider-not-addressable"
     ],
     "quirk": [
       "pit-2026-07-httpcloak-teardown-exit-code"
@@ -274,11 +566,20 @@
     "readability": [
       "pit-2026-07-extractor-figure-loss"
     ],
+    "regex": [
+      "pit-2026-08-loose-matching"
+    ],
     "rfc9309": [
       "conv-2026-07-robots-unreachable-disallow"
     ],
     "robots": [
       "conv-2026-07-robots-unreachable-disallow"
+    ],
+    "root-cause": [
+      "pit-2026-08-one-impl-not-the-format"
+    ],
+    "schema": [
+      "pit-2026-08-declared-but-unwired"
     ],
     "search": [
       "pit-2026-07-searxng-dual-403"
@@ -286,8 +587,17 @@
     "searxng": [
       "pit-2026-07-searxng-dual-403"
     ],
+    "silent-failure": [
+      "pit-2026-08-blocked-vs-empty"
+    ],
+    "skill": [
+      "mind-2026-08-skill-is-the-product"
+    ],
     "strategy-selection": [
       "pit-2026-07-agent-fetch-target-select"
+    ],
+    "subscription": [
+      "pit-2026-08-clash-provider-not-addressable"
     ],
     "targetSelector": [
       "pit-2026-07-agent-fetch-target-select"
@@ -298,6 +608,9 @@
     "text-density": [
       "pit-2026-07-extractor-figure-loss"
     ],
+    "tun": [
+      "pit-2026-08-system-proxy-hijacks-dns"
+    ],
     "turnstile": [
       "pit-2026-07-turnstile-ip-reputation"
     ],
@@ -307,27 +620,33 @@
     "unresponsive-engines": [
       "pit-2026-07-searxng-dual-403"
     ],
+    "validation": [
+      "pit-2026-08-declared-but-unwired"
+    ],
     "windows": [
       "pit-2026-07-chrome-cdp-cookie-lockout",
       "pit-2026-07-httpcloak-teardown-exit-code"
     ]
   },
   "stats": {
-    "total_pages": 9,
+    "total_pages": 17,
     "by_type": {
       "conventions": 2,
-      "pitfalls": 7
+      "decisions": 1,
+      "mindsets": 1,
+      "pitfalls": 13
     },
     "by_confidence_tier": {
-      "0.9+": 7,
+      "0.9+": 15,
       "0.8-0.9": 1,
       "0.7-0.8": 1,
       "0.6-0.7": 0,
       "<0.6": 0
     },
     "by_status": {
-      "active": 9
+      "accepted": 1,
+      "active": 16
     }
   },
-  "last_updated": "2026-07-30T08:55:30Z"
+  "last_updated": "2026-08-02T09:48:57Z"
 }

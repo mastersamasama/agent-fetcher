@@ -1,6 +1,27 @@
 {
   "page_type": "mindsets",
-  "count": 0,
-  "last_updated": "2026-07-30T07:44:18Z",
-  "pages": []
+  "count": 1,
+  "last_updated": "2026-08-02T09:48:57Z",
+  "pages": [
+    {
+      "id": "mind-2026-08-skill-is-the-product",
+      "title": "skill 是產品，CLI 是 agent 驅動的工具",
+      "slug": "",
+      "tags": [
+        "product-intent",
+        "entry-point",
+        "skill",
+        "cli",
+        "onboarding",
+        "documentation"
+      ],
+      "domain": "product",
+      "scope": "product",
+      "confidence": 0.9,
+      "reuse_count": 0,
+      "citation_count": 0,
+      "summary": "使用者裝的是 skill 然後直接開口；CLI 是底下被驅動的東西，不是要人學的介面",
+      "created_at": "2026-08-02T00:00:00Z"
+    }
+  ]
 }
